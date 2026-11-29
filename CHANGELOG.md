@@ -4,6 +4,12 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## Unreleased
+
+- `fleetreeve setup` now says of the password it makes for the first
+  administrator that it has to be replaced at the first sign-in, as has
+  been the case since 0.1.7; it still read as if that were optional.
+
 ## 0.1.7
 
 - **A console password that was given has to be replaced at the first

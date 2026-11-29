@@ -1035,7 +1035,7 @@ func setup(ctx context.Context, o *options) error {
 			fmt.Printf("  Sign in as:     %s\n", ans.Admin)
 		}
 		if password != "" {
-			fmt.Printf("  Password:       %s   (shown this once; change it in the console)\n", password)
+			fmt.Printf("  Password:       %s   (shown this once; the console has you replace it when you first sign in)\n", password)
 		}
 		if ans.CertFile == "" {
 			fmt.Println("                  Your browser will warn about the certificate: it was made here, not by an authority it knows.")
