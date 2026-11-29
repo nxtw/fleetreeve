@@ -104,7 +104,18 @@ func serve(ctx context.Context, o *options) error {
 			packages = hostPackages
 		}
 	}
-	s := &pull.Server{Packages: packages, CA: vault, Certs: o.certsDir, RequireCert: o.requireCert, History: o.historyDir, HistoryDays: o.historyDays, Manifest: manifest, Inventory: o.inventory, Extra: o.extra, Prune: !o.noPrune, Secret: secret, Reports: o.reports, Hosts: o.hostsDir, Actions: o.actionsDir, Version: Version, Log: opLog}
+	// Exported resources are kept next to the reports unless told otherwise,
+	// so that a server set up before they existed has them too.
+	exports := o.exports
+	if exports == "" && o.reports != "" {
+		exports = filepath.Join(filepath.Dir(filepath.Clean(o.reports)), "exports")
+	}
+	if exports != "" {
+		if err := os.MkdirAll(exports, 0o700); err != nil {
+			return fmt.Errorf("the directory for exported resources: %v", err)
+		}
+	}
+	s := &pull.Server{Exports: exports, Packages: packages, CA: vault, Certs: o.certsDir, RequireCert: o.requireCert, History: o.historyDir, HistoryDays: o.historyDays, Manifest: manifest, Inventory: o.inventory, Extra: o.extra, Prune: !o.noPrune, Secret: secret, Reports: o.reports, Hosts: o.hostsDir, Actions: o.actionsDir, Version: Version, Log: opLog}
 	ln, err := net.Listen("tcp", o.listen)
 	if err != nil {
 		return err

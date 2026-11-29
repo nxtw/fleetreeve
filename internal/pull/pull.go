@@ -223,6 +223,10 @@ type Server struct {
 	Certs       string
 	RequireCert bool
 	Version     string // reported by GET /v1/health
+	// Exports is a directory where the resources hosts export for each
+	// other are kept (see compile/exports.go); "" means manifests cannot
+	// export or collect.
+	Exports string
 	// Packages is a directory of fleetreeve client packages (rpm, deb) that
 	// hosts installed from a package upgrade themselves with; "" offers none.
 	Packages string
@@ -519,11 +523,31 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 	if h == nil {
 		return
 	}
-	cat, err := compile.Compile(compile.Input{Manifest: s.Manifest, Host: h, Inventory: inv, Facts: req.Facts, Extra: s.Extra, Prune: s.Prune})
+	in := compile.Input{Manifest: s.Manifest, Host: h, Inventory: inv, Facts: req.Facts, Extra: s.Extra, Prune: s.Prune, NoExports: s.Exports == ""}
+	if s.Exports != "" {
+		// What the other hosts exported, as far as they are still hosts:
+		// one that left the inventory takes its exports with it.
+		exported, err := compile.LoadExports(s.Exports, func(name string) bool { _, ok := inv.Host(name); return ok })
+		if err != nil {
+			s.Log.Error("catalog: reading exported resources failed", "host", h.Name, "error", err.Error())
+			apiError(w, "reading exported resources failed", http.StatusInternalServerError)
+			return
+		}
+		in.Exports = exported
+	}
+	cat, exports, err := compile.CompileExports(in)
 	if err != nil {
 		s.Log.Error("catalog: compile error", "remote", r.RemoteAddr, "host", h.Name, "error", err.Error())
 		apiError(w, err.Error(), http.StatusUnprocessableEntity)
 		return
+	}
+	// What this host exports, for the others to collect from now on.
+	if s.Exports != "" {
+		if err := compile.SaveExports(s.Exports, h.Name, exports); err != nil {
+			s.Log.Error("catalog: keeping exported resources failed", "host", h.Name, "error", err.Error())
+			apiError(w, "keeping exported resources failed", http.StatusInternalServerError)
+			return
+		}
 	}
 	s.Log.Info("catalog served", "remote", r.RemoteAddr, "host", h.Name, "resources", len(cat.Resources))
 	w.Header().Set("Content-Type", "application/json")

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -134,6 +135,8 @@ Pull mode options:
           -require-cert  a host's token gets it nothing but its first certificate
           -hosts <dir>   accept hosts registered by 'fleetreeve enroll', kept here
           -actions <dir> accept rollback requests for nodes (from the console), queued here
+          -exports <dir> where the resources hosts export for each other are kept
+                         (default: next to -reports)
           -packages <dir> client packages (rpm, deb) of this version, which hosts that have
                          fleetreeve as a package upgrade themselves with (default:
                          /usr/share/fleetreeve/packages, which 'fleetreeve upgrade' fills)
@@ -204,6 +207,7 @@ type options struct {
 	config                                       string // settings file in use, if any
 	join                                         string
 	packages                                     string // serve: client packages offered to hosts
+	exports                                      string // where exported resources are kept
 	from                                         string // upgrade: a directory with a release
 	withHosts                                    bool   // upgrade: the hosts as well
 	ttl                                          time.Duration
@@ -295,6 +299,7 @@ func parse(cmd string, args []string) (*options, error) {
 	fs.BoolVar(&o.release, "release", false, "")
 	fs.BoolVar(&o.selfUpdate, "self-update", false, "")
 	fs.StringVar(&o.packages, "packages", "", "")
+	fs.StringVar(&o.exports, "exports", "", "")
 	fs.StringVar(&o.from, "from", "", "")
 	fs.BoolVar(&o.withHosts, "with-hosts", false, "")
 	fs.StringVar(&o.join, "join", "", "")
@@ -607,8 +612,22 @@ func converge(ctx context.Context, o *options, plan bool) (int, error) {
 		return 1, err
 	}
 	for {
+		store := o.exportStore()
 		code, err := convergeOnce(ctx, o, plan, manifest, hosts, func(h *compile.Host, f map[string]any) (*core.Catalog, error) {
-			return compile.Compile(compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, Prune: !o.noPrune})
+			in := compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, Prune: !o.noPrune, NoExports: store == ""}
+			if store != "" {
+				exported, err := compile.LoadExports(store, func(name string) bool { _, ok := inv.Host(name); return ok })
+				if err != nil {
+					return nil, err
+				}
+				in.Exports = exported
+			}
+			cat, exports, err := compile.CompileExports(in)
+			// A dry run tells nobody: what a host exports is what it applies.
+			if err == nil && store != "" && !plan {
+				err = compile.SaveExports(store, h.Name, exports)
+			}
+			return cat, err
 		})
 		if err != nil || o.every == 0 || plan {
 			return code, err
@@ -784,14 +803,44 @@ func validate(o *options) error {
 	if err != nil {
 		return err
 	}
+	// Twice: first for what every host exports, then with all of that for
+	// the hosts that collect. Nothing is kept: this checks, it does not run.
+	var exported []compile.Exported
 	for _, h := range hosts {
-		cat, err := compile.Compile(compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra})
+		_, exports, err := compile.CompileExports(compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra})
 		if err != nil {
 			return fmt.Errorf("%s: %v", h.Name, err)
 		}
-		fmt.Printf("%s: ok, %d resources\n", h.Name, len(cat.Resources))
+		exported = append(exported, exports...)
+	}
+	for _, h := range hosts {
+		cat, exports, err := compile.CompileExports(compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, Exports: exported})
+		if err != nil {
+			return fmt.Errorf("%s: %v", h.Name, err)
+		}
+		note := ""
+		if len(exports) > 0 {
+			note = fmt.Sprintf(", %d exported", len(exports))
+		}
+		fmt.Printf("%s: ok, %d resources%s\n", h.Name, len(cat.Resources), note)
 	}
 	return nil
+}
+
+// exportStore is where exported resources are kept for plan and apply:
+// the directory given, or the one of a fleetreeve server on this machine,
+// which is next to the secret these commands are pointed at.
+func (o *options) exportStore() string {
+	if o.exports != "" {
+		return o.exports
+	}
+	if o.secretFile != "" {
+		dir := filepath.Join(filepath.Dir(filepath.Clean(o.secretFile)), "exports")
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			return dir
+		}
+	}
+	return ""
 }
 
 func graph(o *options) error {
