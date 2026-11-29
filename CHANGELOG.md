@@ -4,6 +4,20 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.3.1
+
+- **Fixed: a renamed host forgot what it managed.** A host keeps a record
+  of the resources it manages, and the earlier versions of what it
+  changed, per host name. `fleetreeve rename-host` did not carry it over,
+  so whatever the rename took out of the host's catalog was left behind
+  instead of removed. On a host that collects what others export, the
+  files exported under the old name stayed next to the new ones - a
+  Grafana given two default data sources that way does not start. The
+  rename now moves the record to the new name first.
+  **If you renamed a host with 0.3.0:** look on it for files that carry
+  the old name, in the directories exported resources go to, and remove
+  them.
+
 ## 0.3.0
 
 - **Changed: hosts are called by their full name.** A host is known by
