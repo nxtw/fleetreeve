@@ -14,7 +14,10 @@ minor version may change behaviour, and this file says where.
   exporting host (`where:`); a host that leaves the inventory takes its
   exports with it. A server keeps them next to its reports with nothing
   to set up, `plan` and `apply` on the server's machine see the same,
-  and `validate` checks collected resources before any host has run. See
+  and `validate` checks collected resources before any host has run.
+  An exported resource is worked out without the host's facts unless it
+  says `with_facts: true`: what a host reports about itself does not get
+  into what other hosts apply by default. See
   [Exported resources](docs/exported-resources.md).
 
 ## 0.1.5
