@@ -18,6 +18,7 @@ import (
 	"github.com/nxtw/fleetreeve/internal/facts"
 	"github.com/nxtw/fleetreeve/internal/pull"
 	"github.com/nxtw/fleetreeve/internal/remote"
+	"github.com/nxtw/fleetreeve/internal/state"
 )
 
 // Where enrolment puts things on a node.
@@ -84,6 +85,7 @@ type enrollSpec struct {
 	NewCert             bool   // drop the node's certificate and key, so it gets new ones
 	Packaged            bool   // fleetreeve comes from a system package on this node
 	RPM                 []byte // package to install first (implies Packaged)
+	RenamedFrom         string // the name the host had, when it is being renamed
 }
 
 // enroll sets nodes up for pull mode over SSH. It is an ordinary fleetreeve run
@@ -181,6 +183,7 @@ func enroll(ctx context.Context, o *options) (int, error) {
 			spec := enrollSpec{
 				Server: o.server, Host: h.Name, Token: pull.Token(secret, h.Name),
 				CA: ca, Every: every, Insecure: o.insecure, Packaged: isPackaged(f), NewCert: newCert,
+				RenamedFrom: os.Getenv(renamingEnv),
 			}
 			if o.rpm != "" {
 				if pm := fmt.Sprint(f["package_manager"]); pm != "dnf" && pm != "yum" && pm != "zypper" {
@@ -372,7 +375,38 @@ func dropCert(cat *core.Catalog) *core.Catalog {
 	return cat
 }
 
+// carryState has a host that is being renamed keep what it knows under
+// its new name: which resources it manages, and the earlier versions of
+// what it changed. State is kept per host name, so without this the host
+// would start with none - and whatever leaves its catalog because of the
+// rename (a file another host exported under the old name, for one)
+// would be left behind instead of removed. State there already is under
+// the new name wins; what is left under the old one is cleared away.
+func carryState(cat *core.Catalog, old, name string) *core.Catalog {
+	if old == name || !state.ValidName(old) || !state.ValidName(name) {
+		return cat
+	}
+	const dir = "/var/lib/fleetreeve/state" // state.Dir() for root, on the node
+	was, now := "@"+old, "@"+name
+	move := &core.Resource{Type: "exec", Title: "keep what the host knows under its new name", Origin: "fleetreeve rename-host", Attrs: map[string]any{
+		"command": `for f in ` + dir + `/*'` + was + `.json' ` + dir + `/versions/*'` + was + `'; do
+  [ -e "$f" ] || continue
+  case $f in *.json) n=${f%'` + was + `.json'}'` + now + `.json' ;; *) n=${f%'` + was + `'}'` + now + `' ;; esac
+  if [ -e "$n" ]; then rm -rf "$f"; else mv "$f" "$n"; fi
+done
+rm -f ` + dir + `/*'` + was + `.json.lock'`,
+		"unless": `! ls -d ` + dir + `/*'` + was + `.json' ` + dir + `/versions/*'` + was + `' >/dev/null 2>&1`,
+	}}
+	cat.Resources = append([]*core.Resource{move}, cat.Resources...)
+	return cat
+}
+
 func enrollCatalog(s enrollSpec) *core.Catalog {
+	if s.RenamedFrom != "" {
+		old := s.RenamedFrom
+		s.RenamedFrom = ""
+		return carryState(enrollCatalog(s), old, s.Host)
+	}
 	if s.NewCert {
 		s.NewCert = false
 		return dropCert(enrollCatalog(s))

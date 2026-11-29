@@ -139,7 +139,7 @@ func renameHost(ctx context.Context, o *options) error {
 	fmt.Printf("\nThe host itself (fleetreeve %s):\n", strings.Join(args, " "))
 	enroll := exec.CommandContext(ctx, selfPath(), args...)
 	enroll.Dir = dir
-	enroll.Env = append(os.Environ(), renamingEnv+"=1")
+	enroll.Env = append(os.Environ(), renamingEnv+"="+old)
 	enroll.Stdin, enroll.Stdout, enroll.Stderr = os.Stdin, os.Stdout, os.Stderr
 	enrollErr := enroll.Run()
 
@@ -275,8 +275,9 @@ func mentions(dir, old, name string) []string {
 	return out
 }
 
-// renamingEnv tells the enrolment that a rename runs that the inventory
-// may still have other hosts waiting to be renamed.
+// renamingEnv tells the enrolment that a rename runs, and from which
+// name: the inventory may still have other hosts waiting to be renamed,
+// and the host is to keep what it knows under its new name.
 const renamingEnv = "FLEETREEVE_RENAMING"
 
 // shortNamesOf lists the hosts of a server's configuration that are not

@@ -36,7 +36,10 @@ host and in every group, leaving comments and layout alone) and renames
 `data/hosts/web1.yaml`. With a server set (`server` and `secret-file`),
 it then enrols the host under the new name - the name is part of the
 host's token and certificate, so it gets new ones - and has the server
-forget the old name. Other places that say the old name, such as a
+forget the old name. The host keeps what it knows - which resources
+it manages, and the earlier versions of what it changed - so that
+anything the rename takes out of its catalog, such as a file another
+host exported under the old name, is removed and not left behind. Other places that say the old name, such as a
 condition `host.name == "web1"` in a manifest, are listed for you to
 change: only you know which of them mean the host. When the host cannot
 be reached the command says how to finish later; running it again is
