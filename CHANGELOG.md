@@ -4,6 +4,39 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.3.0
+
+- **Changed: hosts are called by their full name.** A host is known by
+  the machine's name with its domain - `web1.example.com` - everywhere:
+  in the inventory, in its token and certificate, in its reports and in
+  what other hosts collect from it. An inventory that names a host by a
+  short name (`web1`) or by an address is refused by every command, with
+  the names it objects to; the server registers no such host. `localhost`
+  stays, for the machine a command is run on, and groups are named as
+  before. See [docs/inventory.md](docs/inventory.md).
+- **New: `fleetreeve rename-host <name> <full name>`** gives an existing
+  host its full name: in the inventory (as a host and in every group,
+  leaving comments and layout alone), in `data/hosts/`, on the host -
+  which is enrolled anew, with a new token and certificate - and at the
+  server. `-plan` says what it would do. Other places that say the old
+  name, such as a condition in a manifest, are listed for you to change.
+- **Upgrading a server that has hosts with short names:**
+  `sudo fleetreeve upgrade` installs this version, leaves the server
+  running the one it had, and names those hosts. Rename each with
+  `sudo fleetreeve rename-host` - it works against the older server -
+  and run `sudo fleetreeve upgrade` again to finish. A host's history
+  stays in the log under its old name; its status starts anew.
+- A node that is not given `-host` reports under the machine's full name
+  (`hostname -f`) instead of its short one. Hosts that were enrolled have
+  their name written down and are not affected. `fleetreeve pull`,
+  `install` and `token` refuse a short name.
+- `fleetreeve setup` names the machine itself by its full name when it
+  makes it the first host.
+- A host that is withdrawn from the server (`fleetreeve unenroll`) and is
+  not in its inventory takes its last reports and what waited for it
+  along, so that it no longer stays in `fleetreeve status`.
+- `fleetreeve install` takes `-new-cert`, as `enroll` does.
+
 ## 0.2.1
 
 - `fleetreeve vault secrets`, and the other `fleetreeve vault` commands,
