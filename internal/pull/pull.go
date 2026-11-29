@@ -53,8 +53,12 @@ type Report struct {
 	Source   string `json:"source,omitempty"`
 	Mode     string `json:"mode"` // "apply" or "plan"
 	Version  string `json:"version"`
-	Time     string `json:"time"`
-	Cached   bool   `json:"cached,omitempty"` // server was unreachable; a cached catalog was enforced
+	// OnHost says that a "push" run was done on the host itself (fleetreeve
+	// apply there), so that Version is the host's fleetreeve and not a
+	// controller's. Runs of the host's own service ("pull") always are.
+	OnHost bool   `json:"on_host,omitempty"`
+	Time   string `json:"time"`
+	Cached bool   `json:"cached,omitempty"` // server was unreachable; a cached catalog was enforced
 	// Interval is how often the node pulls, in seconds (0: a one-off run).
 	// It lets `fleetreeve status` tell when a node has gone quiet.
 	Interval int `json:"interval,omitempty"`

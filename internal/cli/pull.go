@@ -652,7 +652,7 @@ func reportRun(ctx context.Context, cat *core.Catalog, plan bool, sum engine.Sum
 	if certFile, keyFile := nodeCertFiles(filepath.Dir(conf["FLEETREEVE_TOKEN_FILE"])); isRegular(certFile) && isRegular(keyFile) {
 		client.WithCert(certFile, keyFile)
 	}
-	rep := &pull.Report{Host: conf["FLEETREEVE_HOST"], Manifest: cat.Name, Source: "push", Mode: "apply", Version: Version, Summary: sum}
+	rep := &pull.Report{Host: conf["FLEETREEVE_HOST"], Manifest: cat.Name, Source: "push", OnHost: true, Mode: "apply", Version: Version, Summary: sum}
 	if plan {
 		rep.Mode = "plan"
 	}

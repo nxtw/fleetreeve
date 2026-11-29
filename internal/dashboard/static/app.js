@@ -83,7 +83,7 @@ function digest(o) {
     const state = hostState(h);
     const lead = reports.slice().sort((a, b) => (RANK[a.state === "error" ? "failed" : a.state] ?? 9) - (RANK[b.state === "error" ? "failed" : b.state] ?? 9))[0];
     return {
-      name: h.name, groups: h.groups || [], source: h.source, state, lead,
+      name: h.name, groups: h.groups || [], source: h.source, version: h.version || "", state, lead,
       manifest: reports.map((r) => r.manifest || "–").join(", "),
       age: lead ? lead.age_seconds : null,
       total: lead ? lead.summary.total : 0,
@@ -270,11 +270,21 @@ function renderChips(c, n) {
       onclick: () => { view.state = view.state === s ? "" : s; render(); } }, stateIcon(s), STATES[s].label + " ", el("b", { text: c[s] }))));
 }
 
+// The fleetreeve a host runs, as its own last run reported it. A host that
+// only a controller has run against has not said.
+function versionKey(v) { return v ? v.split(".").map((p) => String(parseInt(p, 10) || 0).padStart(6, "0")).join(".") : ""; }
+function versionCell(tag, v) {
+  const server = data && data.version;
+  if (!v) return el(tag, { class: "muted", title: "This host has not run fleetreeve itself yet, so its version is not known.", text: "–" });
+  const behind = server && versionKey(v) < versionKey(server);
+  return el(tag, { class: "version" }, v, behind && el("span", { class: "tag", title: `The server runs ${server}. A host installed from a package follows at its next run.`, text: "older" }));
+}
+
 function renderTable() {
   const q = view.q.trim().toLowerCase();
   let rows = hosts.filter((h) => (!view.state || h.state === view.state) &&
-    (!q || (h.name + " " + h.groups.join(" ") + " " + h.manifest + " " + STATES[h.state].label).toLowerCase().includes(q)));
-  const key = { state: (h) => RANK[h.state], name: (h) => h.name, groups: (h) => h.groups.join(","), manifest: (h) => h.manifest,
+    (!q || (h.name + " " + h.groups.join(" ") + " " + h.manifest + " " + h.version + " " + STATES[h.state].label).toLowerCase().includes(q)));
+  const key = { state: (h) => RANK[h.state], name: (h) => h.name, groups: (h) => h.groups.join(","), manifest: (h) => h.manifest, version: (h) => versionKey(h.version),
     age: (h) => h.age ?? Infinity, total: (h) => h.total, changed: (h) => h.changed, failed: (h) => h.failed }[view.sort];
   rows.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)) * (view.asc ? 1 : -1); });
   const num = (n, bad) => el("td", { class: "num" + (n ? (bad ? " bad" : "") : " zero"), text: n });
@@ -284,7 +294,7 @@ function renderTable() {
   $("rows").replaceChildren(...shown.map((h) => el("tr", { tabindex: "0", onclick: () => openHost(h.name), onkeydown: (e) => { if (e.key === "Enter") openHost(h.name); } },
     el("td", {}, pill(h.state)), el("td", { class: "host-name" }, h.name, h.held > 0 && el("span", { class: "tag is-held", title: "Rolled back by hand and left alone until released", text: `${h.held} on hold` })),
     el("td", {}, h.groups.map((g) => el("span", { class: "tag", text: g }))),
-    el("td", { text: h.manifest || "–" }), el("td", { class: "num", text: ago(h.age) }),
+    el("td", { text: h.manifest || "–" }), versionCell("td", h.version), el("td", { class: "num", text: ago(h.age) }),
     num(h.total), num(h.changed), num(h.failed, true))));
   $("empty").hidden = rows.length > 0;
   $("hosts-count").textContent = rows.length === hosts.length ? plural(hosts.length, "host") : `${rows.length} of ${hosts.length} hosts`;
@@ -316,6 +326,7 @@ async function openHost(name) {
   const body = [el("dl", { class: "kv" },
     el("dt", { text: "State" }), el("dd", {}, pill(state)),
     el("dt", { text: "Roles" }), el("dd", {}, h.groups.length ? h.groups.map((g) => el("span", { class: "tag", text: g })) : "none"),
+    el("dt", { text: "Version" }), versionCell("dd", h.version || ""),
     el("dt", { text: "Known from" }), el("dd", { text: h.source === "registered" ? `Enrolment, on ${fmtDate(h.registered)}` : "The server's inventory file" }),
     el("dt", { text: "History" }), el("dd", {}, el("button", { class: "link", type: "button", text: "Every run of this host", onclick: () => openLog(name) })))];
   if (d.can_act) body.push(el("div", { class: "host-actions" },

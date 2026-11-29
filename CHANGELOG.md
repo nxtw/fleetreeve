@@ -4,6 +4,15 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## Unreleased
+
+- The console shows **which fleetreeve each host runs**: a column
+  "Version" in the list of hosts, which can be sorted and searched, and a
+  line in a host's panel. A host behind the server is marked "older". The
+  version is what the host's own last run reported; a host that only a
+  controller has run against shows none. `GET /v1/hosts` has it as
+  `version`.
+
 ## 0.1.8
 
 - `fleetreeve setup` now says of the password it makes for the first

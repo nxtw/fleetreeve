@@ -136,6 +136,9 @@ func (d demoSource) report(h demoHost, now time.Time) (*pull.Report, bool) {
 	interval := 1800
 	age := time.Duration(seed%1700) * time.Second
 	rep := &pull.Report{Host: h.name, Manifest: h.manifest, Source: "pull", Mode: "apply", Version: "0.1.0", Interval: interval}
+	if hashOf(h.name)%9 == 0 {
+		rep.Version = "0.0.9" // a few hosts that have not upgraded themselves yet
+	}
 	rep.Summary = engine.Summary{Total: h.resources, OK: h.resources, Millis: int64(180 + seed%900)}
 	switch {
 	case seed%29 == 0: // gone quiet
@@ -294,6 +297,7 @@ func (d demoSource) Get(_ context.Context, path string) ([]byte, error) {
 			reports = append(reports, *rep)
 			byHost[h.name] = rep
 			info.Reports = append(info.Reports, rep.Entry(now))
+			info.Version = rep.Version
 		}
 		hosts = append(hosts, info)
 	}

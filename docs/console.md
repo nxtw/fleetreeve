@@ -22,6 +22,10 @@ What it shows:
 - Hosts that failed or went quiet, a searchable and sortable host table,
   and per host the runs it reported: what changed, what failed and why,
   and where each resource is declared.
+- Which fleetreeve each host runs, in the table and in the host's panel,
+  marked "older" when it is behind the server. It is what the host's own
+  last run reported, so a host that only a controller has run against
+  (`fleetreeve apply` from elsewhere) shows none.
 - A log of every run and every request, newest first, that loads older
   entries as you scroll back; per host or for the fleet, and optionally
   only what changed or failed. The server keeps it (see below).
