@@ -4,6 +4,19 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.2.1
+
+- `fleetreeve vault secrets`, and the other `fleetreeve vault` commands,
+  no longer need `-vault-ca` for a Vault that fleetreeve runs on the same
+  machine: its certificate is recognised by itself. In 0.2.0 the step
+  for an existing Vault failed there with a certificate error unless
+  `-vault-ca /etc/fleetreeve/server-vault/ca.pem` was added. Only root's
+  own copy of the certificate is trusted this way; for a Vault elsewhere
+  with a certificate of its own authority, `-vault-ca <file>` stays.
+- A Vault whose certificate cannot be verified is reported as that, with
+  `-vault-ca` as the way out. `fleetreeve vault secrets` blamed the
+  token for it; it now does so only when Vault answered and refused.
+
 ## 0.2.0
 
 - **New: secrets, kept in Vault.** A manifest, a variable or data asks
