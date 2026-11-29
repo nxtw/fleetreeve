@@ -4,7 +4,7 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
-## Unreleased
+## 0.1.6
 
 - **New: exported resources.** A resource with `export:` is not applied on
   the host that declares it but offered to the others, and `collect:`
