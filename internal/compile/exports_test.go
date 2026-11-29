@@ -342,3 +342,51 @@ func TestExportStore(t *testing.T) {
 		}
 	}
 }
+
+// Facts are a host's own word about itself. What a host exports is
+// applied on other hosts, so an exported resource is worked out without
+// them, unless it says it wants them.
+func TestExportsDoNotSeeFacts(t *testing.T) {
+	site := func(resources string) string {
+		return write(t, map[string]string{
+			"inventory.yaml": exportInventory,
+			"by-fact.tmpl":   "host {{ .facts.hostname }}\n",
+			"by-name.tmpl":   "host {{ .host.name }}\n",
+			"site.yaml":      "resources:\n" + resources,
+		})
+	}
+	// In an attribute, in the title, and in a template file.
+	for name, resources := range map[string]string{
+		"attribute": "  - file: /etc/x\n    content: \"{{ .facts.hostname }}\"\n    export: true\n",
+		"title":     "  - file: \"/etc/{{ .facts.hostname }}\"\n    content: x\n    export: true\n",
+		"template":  "  - file: /etc/x\n    template: by-fact.tmpl\n    export: true\n",
+	} {
+		_, _, err := compileWith(t, site(resources), "web1", nil, false)
+		if err == nil || !strings.Contains(err.Error(), "does not see the host's facts") || !strings.Contains(err.Error(), "with_facts: true") {
+			t.Errorf("a fact in the %s of an exported resource: %v", name, err)
+		}
+	}
+	// What the inventory says about the host is there, and so is a fact
+	// where it only decides whether to export.
+	_, exports, err := compileWith(t, site("  - file: \"/etc/{{ .host.name }}\"\n    template: by-name.tmpl\n    export: true\n    when: facts.os.family == \"debian\"\n"), "web1", nil, false)
+	if err != nil || len(exports) != 1 || exports[0].Title != "/etc/web1" || exports[0].Attrs["content"] != "host web1\n" {
+		t.Errorf("an export from the inventory: %+v, %v", exports, err)
+	}
+	// Asked for, facts are given.
+	_, exports, err = compileWith(t, site("  - file: /etc/x\n    content: \"{{ .facts.hostname }}\"\n    export: true\n    with_facts: true\n"), "web1", nil, false)
+	if err != nil || len(exports) != 1 || exports[0].Attrs["content"] != "web1" {
+		t.Errorf("with_facts: true: %+v, %v", exports, err)
+	}
+	// A resource that is not exported sees them as ever, and has no use for the switch.
+	cat, _, err := compileWith(t, site("  - file: /etc/x\n    content: \"{{ .facts.hostname }}\"\n"), "web1", nil, false)
+	if err != nil || has(cat, "file[/etc/x]").Str("content") != "web1" {
+		t.Errorf("an ordinary resource: %v", err)
+	}
+	if _, _, err := compileWith(t, site("  - file: /etc/x\n    content: x\n    with_facts: true\n"), "web1", nil, false); err == nil || !strings.Contains(err.Error(), "with_facts is for exported resources") {
+		t.Errorf("with_facts on an ordinary resource: %v", err)
+	}
+	// Another missing variable is reported as that, without the talk of facts.
+	if _, _, err := compileWith(t, site("  - file: /etc/x\n    content: \"{{ .nosuchvar }}\"\n    export: true\n"), "web1", nil, false); err == nil || strings.Contains(err.Error(), "does not see the host's facts") {
+		t.Errorf("a missing variable in an export: %v", err)
+	}
+}
