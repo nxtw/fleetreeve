@@ -4,7 +4,7 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
-## Unreleased
+## 0.1.8
 
 - `fleetreeve setup` now says of the password it makes for the first
   administrator that it has to be replaced at the first sign-in, as has
