@@ -1,6 +1,7 @@
 package compile
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -227,5 +228,46 @@ resources:
 	in.Secrets, in.SecretPlaceholders = nil, true
 	if cat, err = Compile(in); err != nil || len(cat.Mask) != 0 {
 		t.Errorf("with stand-ins there is nothing to mask: %v %q", err, cat.Mask)
+	}
+}
+
+// The catalog goes to the host, so it must hold no secret the host's own
+// resources do not: not one read for a variable nothing uses, for a
+// condition, or for a resource that is only exported to other hosts.
+func TestCatalogHoldsOnlyItsOwnSecrets(t *testing.T) {
+	in := secretsProject(t, `name: site
+vars:
+  unused: '{{ secret "other/unused-variable" }}'
+resources:
+  - file: /etc/app.conf
+    content: 'token={{ secret "app/token" }}'
+  - file: /etc/flag
+    content: "on"
+    when: secret("other/only-a-condition") != ""
+  - file: /etc/for-others
+    content: 'key={{ secret "other/only-exported" }}'
+    export: monitoring
+`)
+	values := map[string]string{"app/token": "value-of-app-token", "other/unused-variable": "value-of-unused", "other/only-a-condition": "value-of-condition", "other/only-exported": "value-of-exported"}
+	in.Secrets = func(name, _ string) (string, error) { return values[name], nil }
+	cat, exports, err := CompileExports(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Mask) != 1 || cat.Mask[0] != "value-of-app-token" {
+		t.Errorf("mask: %q", cat.Mask)
+	}
+	whole, _ := json.Marshal(cat)
+	for name, v := range values {
+		if name != "app/token" && strings.Contains(string(whole), v) {
+			t.Errorf("the catalog holds %s, which none of the host's resources uses", name)
+		}
+	}
+	if !strings.Contains(string(whole), "value-of-app-token") {
+		t.Error("the catalog lost the secret it does use")
+	}
+	// The exported resource has its secret, and is marked for those who collect it.
+	if len(exports) != 1 || exports[0].Attrs["content"] != "key=value-of-exported" || exports[0].Attrs["sensitive"] != true {
+		t.Errorf("exports: %+v", exports)
 	}
 }

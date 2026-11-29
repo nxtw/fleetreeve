@@ -27,7 +27,8 @@ minor version may change behaviour, and this file says where.
   go, so manifests can be checked where Vault is not.
 - A run's reports have `(secret)` where a secret's value would have
   shown - in the error of a failed command, for one. A secret in a
-  resource's title is refused when compiling.
+  resource's title is refused when compiling. A host is sent only the
+  secrets its own resources hold.
 - **Security: what a host reports about itself could be evaluated as a
   template by the server.** Variables were rendered until they stopped
   changing, so a variable that used a fact - `"Welcome to

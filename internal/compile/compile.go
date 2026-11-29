@@ -189,7 +189,7 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 			c.exports[i].Attrs["sensitive"] = true
 		}
 	}
-	cat := &core.Catalog{Version: core.ProtocolVersion, Host: in.Host.Name, Name: name, Prune: in.Prune, Facts: in.Facts, Resources: c.res, Mask: c.secrets.mask()}
+	cat := &core.Catalog{Version: core.ProtocolVersion, Host: in.Host.Name, Name: name, Prune: in.Prune, Facts: in.Facts, Resources: c.res, Mask: c.secrets.mask(c.res)}
 	if len(c.used) > 0 {
 		cat.Types = c.used
 	}
