@@ -172,6 +172,11 @@ func (v *Vault) ListSecrets(ctx context.Context) ([]SecretInfo, error) {
 			return fmt.Errorf("Vault's answer could not be read")
 		}
 		for _, k := range resp.Data.Keys {
+			// Entries put there by other means, under names fleetreeve
+			// would not give, are not its secrets: they are passed over.
+			if !compile.ValidSecretName(strings.TrimSuffix(prefix+k, "/")) {
+				continue
+			}
 			if strings.HasSuffix(k, "/") {
 				if depth < 12 {
 					if err := walk(prefix+k, depth+1); err != nil {

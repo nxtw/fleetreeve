@@ -126,6 +126,13 @@ go, which is enough to check a manifest - on a laptop, or in CI.
 
 ## Good to know
 
+- **Whoever writes the manifests can use every secret.** A manifest,
+  data, or a module you installed can ask for any secret by name and put
+  it where it likes; secrets are not divided between them. Install
+  modules you trust, as you would anyway: they run as root on your hosts.
+- **Do not build a secret's name from facts**
+  (`secret (print "db/" .facts.something)`): facts are what a host says
+  they are, so the host would be choosing its secret.
 - **A secret that has several fields** - written to Vault by other
   means - is read with the field's name: `{{ secret "shop/db" "username" }}`.
   Without one, the field is `value`, which is what the console and
