@@ -12,8 +12,8 @@ import (
 func TestIdentityHelpers(t *testing.T) {
 	// The bootstrap flag is not passed on to the identity: the first
 	// contact is the caller's.
-	got := withoutFlag([]string{"web1", "-bootstrap-user", "root", "-plan", "--bootstrap-user=alice", "web2", "--", "-bootstrap-user", "x"}, "bootstrap-user")
-	if want := "web1 -plan web2 -- -bootstrap-user x"; strings.Join(got, " ") != want {
+	got := withoutFlag([]string{"web1.example.com", "-bootstrap-user", "root", "-plan", "--bootstrap-user=alice", "web2.example.com", "--", "-bootstrap-user", "x"}, "bootstrap-user")
+	if want := "web1.example.com -plan web2.example.com -- -bootstrap-user x"; strings.Join(got, " ") != want {
 		t.Errorf("withoutFlag: %q, want %q", strings.Join(got, " "), want)
 	}
 	for name, ok := range map[string]bool{"fleetreeve": true, "svc_fleetreeve-1": true, "": false, "Root": false, "a b": false, "x;rm": false, "-u": false} {

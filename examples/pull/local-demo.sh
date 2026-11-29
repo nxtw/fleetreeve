@@ -29,29 +29,29 @@ trap 'kill $server 2>/dev/null || true' EXIT
 sleep 1
 
 step "issue a token per node"
-for host in node-a node-b; do
+for host in node-a.example.com node-b.example.com; do
     "$fleetreeve" token -secret-file "$work/server/secret" "$host" > "$work/server/$host.token"
     echo "$host: $(cut -c1-12 "$work/server/$host.token")..."
 done
 
-step "node-a: dry run, then apply"
-pull node-a -plan || true                 # exit status 2 = changes pending
-pull node-a
+step "node-a.example.com: dry run, then apply"
+pull node-a.example.com -plan || true                 # exit status 2 = changes pending
+pull node-a.example.com
 
-step "node-b pulls its own catalog (different inventory data)"
-pull node-b -no-diff
+step "node-b.example.com pulls its own catalog (different inventory data)"
+pull node-b.example.com -no-diff
 
-step "someone edits a file on node-a; the next pull puts it back"
-echo "workers = 999" >> "$work/node-a/app.conf"
-pull node-a
+step "someone edits a file on node-a.example.com; the next pull puts it back"
+echo "workers = 999" >> "$work/node-a.example.com/app.conf"
+pull node-a.example.com
 
-step "an impostor: node-b's token cannot fetch node-a's catalog"
-"$fleetreeve" pull -server "http://127.0.0.1:$port" -host node-a -token-file "$work/server/node-b.token" || true
+step "an impostor: node-b.example.com's token cannot fetch node-a.example.com's catalog"
+"$fleetreeve" pull -server "http://127.0.0.1:$port" -host node-a.example.com -token-file "$work/server/node-b.example.com.token" || true
 
-step "the server goes away; node-a keeps enforcing its cached catalog"
+step "the server goes away; node-a.example.com keeps enforcing its cached catalog"
 kill $server; wait $server 2>/dev/null || true
-rm "$work/node-a/app.conf"
-pull node-a -no-diff
+rm "$work/node-a.example.com/app.conf"
+pull node-a.example.com -no-diff
 
 step "what the server recorded"
 "$fleetreeve" status -reports "$work/server/reports" -i "$here/inventory.yaml"

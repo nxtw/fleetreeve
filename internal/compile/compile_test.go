@@ -70,10 +70,10 @@ func TestCompile(t *testing.T) {
 		"inventory.yaml": `
 vars: {port: 1, colour: inv}
 groups:
-  web: {hosts: [web1, web2], vars: {port: 2}}
-  db: {hosts: [db1]}
+  web: {hosts: [web1.example.com, web2.example.com], vars: {port: 2}}
+  db: {hosts: [db1.example.com]}
 hosts:
-  web2: {vars: {port: 3}}
+  web2.example.com: {vars: {port: 3}}
 `,
 		"site.yaml": `
 vars: {colour: default, pkgs: [a, b], greeting: "hi {{ .colour }}"}
@@ -106,13 +106,13 @@ resources:
 		"app.tmpl": "name={{ .name }} port={{ .port }} groups={{ .host.groups | join \",\" }}\n",
 	})
 
-	cat, err := compileHost(t, dir, "web2", nil)
+	cat, err := compileHost(t, dir, "web2.example.com", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Host var beats group var beats inventory var beats manifest default;
 	// include vars are rendered in the including manifest.
-	if got := find(t, cat, "file[/etc/app.conf]").Str("content"); got != "name=web2-site port=3 groups=web\n" {
+	if got := find(t, cat, "file[/etc/app.conf]").Str("content"); got != "name=web2.example.com-site port=3 groups=web\n" {
 		t.Errorf("template: %q", got)
 	}
 	motd := find(t, cat, "file[/etc/motd]")
@@ -134,8 +134,8 @@ resources:
 		t.Errorf("want 5 resources (when: false must drop package c, d), got %d", len(cat.Resources))
 	}
 
-	// db1 is not in web: the role is not included, and -e wins over all.
-	cat, err = compileHost(t, dir, "db1", map[string]any{"port": float64(99)})
+	// db1.example.com is not in web: the role is not included, and -e wins over all.
+	cat, err = compileHost(t, dir, "db1.example.com", map[string]any{"port": float64(99)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,8 +178,8 @@ func TestCompileErrors(t *testing.T) {
 
 func TestInventoryRejectsStrayKeys(t *testing.T) {
 	for name, inv := range map[string]string{
-		"host":  "hosts:\n  web1: {workers: 8}\n",
-		"group": "groups:\n  web: {hosts: [web1], workers: 8}\n",
+		"host":  "hosts:\n  web1.example.com: {workers: 8}\n",
+		"group": "groups:\n  web: {hosts: [web1.example.com], workers: 8}\n",
 	} {
 		dir := write(t, map[string]string{"inventory.yaml": inv})
 		_, err := LoadInventory(filepath.Join(dir, "inventory.yaml"))
@@ -252,7 +252,7 @@ resources:
 
 // host_key_check is inherited from the defaults and can be set per host.
 func TestInventoryHostKeyCheck(t *testing.T) {
-	dir := write(t, map[string]string{"inventory.yaml": "defaults: {host_key_check: false}\nhosts:\n  a: {}\n  b: {host_key_check: true}\n"})
+	dir := write(t, map[string]string{"inventory.yaml": "defaults: {host_key_check: false}\nhosts:\n  a.example.com: {}\n  b.example.com: {host_key_check: true}\n"})
 	inv, err := LoadInventory(filepath.Join(dir, "inventory.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestInventoryHostKeyCheck(t *testing.T) {
 	for _, h := range hosts {
 		skip[h.Name] = h.SkipHostKey()
 	}
-	if !skip["a"] || skip["b"] {
+	if !skip["a.example.com"] || skip["b.example.com"] {
 		t.Errorf("skip host key: %v", skip)
 	}
 }

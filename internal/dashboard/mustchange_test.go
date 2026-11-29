@@ -85,8 +85,8 @@ func TestGivenPasswordMustBeReplaced(t *testing.T) {
 	// Admin by role, and yet: nothing, until the password is their own.
 	for _, try := range [][2]string{
 		{"GET", "/api/overview"}, {"GET", "/api/users"}, {"GET", "/api/history"}, {"GET", "/api/actions"},
-		{"GET", "/api/hosts/web1"}, {"POST", "/api/run"}, {"POST", "/api/users"}, {"DELETE", "/api/users/root1"},
-		{"POST", "/api/hosts/web1/actions"},
+		{"GET", "/api/hosts/web1.example.com"}, {"POST", "/api/run"}, {"POST", "/api/users"}, {"DELETE", "/api/users/root1"},
+		{"POST", "/api/hosts/web1.example.com/actions"},
 	} {
 		code, out := do(newbie, try[0], try[1], `{"name":"mallory","role":"admin"}`)
 		if code != 403 || out["must_change"] != true {

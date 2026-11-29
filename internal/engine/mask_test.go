@@ -11,7 +11,7 @@ import (
 // not in it: an exec that fails quotes its command and its output.
 func TestRunMasksSecrets(t *testing.T) {
 	const secret = "tok-12345"
-	cat := &core.Catalog{Version: core.ProtocolVersion, Host: "web1", Mask: []string{secret},
+	cat := &core.Catalog{Version: core.ProtocolVersion, Host: "web1.example.com", Mask: []string{secret},
 		Resources: []*core.Resource{{Type: "exec", Title: "call the API", Attrs: map[string]any{
 			"command": "echo using " + secret + " >&2; exit 3"}}}}
 	var results []Result

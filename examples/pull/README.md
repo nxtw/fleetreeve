@@ -12,7 +12,7 @@ examples/pull/local-demo.sh
 ```
 
 No root, no servers: it starts `fleetreeve serve` on localhost and pulls as two
-nodes (`node-a`, `node-b`) defined in `inventory.yaml`. It walks through a
+nodes (`node-a.example.com`, `node-b.example.com`) defined in `inventory.yaml`. It walks through a
 dry run, an apply, a second node with different data, drift being
 corrected, a rejected impostor, a node enforcing its cached catalog while
 the server is down, and the server's fleet status.
@@ -116,7 +116,7 @@ rather than a long-lived one. The host must already be in `inventory.yaml`.
 For nodes without systemd, do by hand what enrolment does:
 
 ```sh
-fleetreeve token -secret-file server.secret node-a        # on the server
+fleetreeve token -secret-file server.secret node-a.example.com        # on the server
 # on the node: store that in /etc/fleetreeve/token (mode 0600), then
 fleetreeve pull -server https://fleetreeve.example.com:8140 -ca /etc/fleetreeve/ca.pem \
     -token-file /etc/fleetreeve/token -every 15m
@@ -127,7 +127,7 @@ fleetreeve pull -server https://fleetreeve.example.com:8140 -ca /etc/fleetreeve/
 ```sh
 git pull                                     # in the server's checkout: live on the next check-in
 fleetreeve status -reports ./reports -i inventory.yaml       # exit 1 if a node's last run failed
-fleetreeve enroll -i inventory.yaml -l node-b -remove        # take a node out of pull mode
+fleetreeve enroll -i inventory.yaml -l node-b.example.com -remove        # take a node out of pull mode
 ```
 
 Removing a host from `inventory.yaml` revokes its access.

@@ -11,17 +11,17 @@ vars:                       # every host
 
 groups:
   web:
-    hosts: [alpha, beta]
+    hosts: [alpha.example.com, beta.example.com]
     vars:
       role: web
       replicas: 2           # beats the inventory-wide value
   staging:
-    hosts: [beta]
+    hosts: [beta.example.com]
     vars:
       log_level: debug      # later groups beat earlier ones
 
 hosts:
-  beta:
+  beta.example.com:
     vars:
       replicas: 5           # host vars beat group vars
-  gamma: {}                 # in no group: gets only the inventory-wide vars
+  gamma.example.com: {}                 # in no group: gets only the inventory-wide vars

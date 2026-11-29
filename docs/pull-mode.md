@@ -52,8 +52,8 @@ and root on the node (`become: true`).
 **Taking a host out again:**
 
 ```sh
-fleetreeve unenroll web1                 # the same as: fleetreeve enroll web1 -remove
-fleetreeve unenroll web1 -plan           # show what would be removed
+fleetreeve unenroll web1.example.com                 # the same as: fleetreeve enroll web1.example.com -remove
+fleetreeve unenroll web1.example.com -plan           # show what would be removed
 ```
 
 This stops and disables the service on the host, removes its token, the
@@ -88,8 +88,9 @@ The script downloads the build, verifies its checksum and runs
 `fleetreeve install`, which trades the join token for the node's own token and
 sets up the same binary, token file and `fleetreeve-pull` service as
 `fleetreeve enroll`. A join token works for any host **in the inventory** until
-it expires, and for nothing else; the node's inventory name is its short
-hostname unless you pass `-host`. `fleetreeve install -remove` undoes it.
+it expires, and for nothing else; the node's inventory name is the
+machine's full name (`hostname -f`) unless you pass `-host`. A machine
+that does not know its full name has to be given one that way. `fleetreeve install -remove` undoes it.
 [`examples/pull/README.md`](../examples/pull/README.md) has kickstart and
 cloud-init snippets.
 
@@ -127,7 +128,7 @@ turns the check off, for when the server is not running yet.
 is listed in the inventory and presents the token for its own name:
 
 ```sh
-fleetreeve token -secret-file /etc/fleetreeve/server.secret web1     # on the server
+fleetreeve token -secret-file /etc/fleetreeve/server.secret web1.example.com     # on the server
 ```
 
 Put that token in a root-only file on the node and run fleetreeve there under
@@ -145,7 +146,7 @@ single run. This is the way to check a change from the server or a node:
 `fleetreeve plan` and `fleetreeve apply` push over SSH from wherever they are run,
 so they need SSH access to the hosts, which a pull-mode server does not have.
 
-`-host` sets the inventory name (default: the short hostname), `-ca` trusts
+`-host` sets the inventory name (default: the machine's full name), `-ca` trusts
 a private CA, `-plan` only reports drift. With `-every`, runs are spread by
 up to 10% so a fleet does not check in at once.
 
@@ -153,10 +154,10 @@ up to 10% so a fleet does not check in at once.
 
 ```
 $ fleetreeve status -reports /var/lib/fleetreeve/reports -i inventory.yaml
-web1  site (pull)   changed  41s ago   13 resources · 2 changed · 1 refreshed
-web1  fleet (push)  ok       2h ago    35 resources · in sync
-web2  site (pull)   ok       3m ago    13 resources · in sync
-db1   unknown  never reported
+web1.example.com  site (pull)   changed  41s ago   13 resources · 2 changed · 1 refreshed
+web1.example.com  fleet (push)  ok       2h ago    35 resources · in sync
+web2.example.com  site (pull)   ok       3m ago    13 resources · in sync
+db1.example.com   unknown  never reported
 ```
 
 **Push runs are reported too**, so one place shows both. A node that is
@@ -243,7 +244,7 @@ fleetreeve vault setup     # prepare Vault: PKI engine, CA, role, policy, a toke
 fleetreeve vault check     # can the server's token sign and revoke?
 fleetreeve vault ca        # the CA certificate(s) hosts are verified against
 fleetreeve vault certs     # every host's certificate and when it runs out
-fleetreeve vault revoke web3
+fleetreeve vault revoke web3.example.com
 sudo fleetreeve vault deploy   # no Vault yet? run one on this machine, in a container
 sudo fleetreeve vault webcert  # certificates from Vault for the web console and Vault's interface
 ```

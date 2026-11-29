@@ -20,7 +20,7 @@ import (
 // back through, narrowed to a host or to what was not simply in sync.
 func TestHistory(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "inv.yaml"), []byte("hosts:\n  web1: {}\n  web2: {}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "inv.yaml"), []byte("hosts:\n  web1.example.com: {}\n  web2.example.com: {}\n"), 0o644)
 	secret := []byte(strings.Repeat("s", 32))
 	s := &Server{Inventory: filepath.Join(dir, "inv.yaml"), Secret: secret, Reports: filepath.Join(dir, "reports"),
 		Actions: filepath.Join(dir, "actions"), History: filepath.Join(dir, "history"), HistoryDays: 30, Log: slog.New(slog.DiscardHandler)}
@@ -54,13 +54,13 @@ func TestHistory(t *testing.T) {
 		}
 	}
 	for i := 0; i < 5; i++ {
-		report("web1", i == 2)
-		report("web2", false)
+		report("web1.example.com", i == 2)
+		report("web2.example.com", false)
 	}
 	done := time.Now().UTC().Format(time.RFC3339)
-	results := map[string]any{"host": "web1", "results": []ActionResult{{Action: Action{ID: "x1", Host: "web1", Kind: "command", Command: "cat /etc/shadow", RequestedBy: "ann (console)"},
+	results := map[string]any{"host": "web1.example.com", "results": []ActionResult{{Action: Action{ID: "x1", Host: "web1.example.com", Kind: "command", Command: "cat /etc/shadow", RequestedBy: "ann (console)"},
 		Status: "done", Output: "root:$6$secret", Done: done}}}
-	if code, b := send("POST", "/v1/actions/results", Token(secret, "web1"), results); code != http.StatusNoContent {
+	if code, b := send("POST", "/v1/actions/results", Token(secret, "web1.example.com"), results); code != http.StatusNoContent {
 		t.Fatalf("results: %d %s", code, b)
 	}
 
@@ -79,7 +79,7 @@ func TestHistory(t *testing.T) {
 	}
 	// Everything, newest first: the request, then the runs.
 	all := page("")
-	if len(all.Events) != 11 || all.Next != "" || all.Events[0].Kind != "request" || all.Events[1].Host != "web2" || all.Events[10].Host != "web1" {
+	if len(all.Events) != 11 || all.Next != "" || all.Events[0].Kind != "request" || all.Events[1].Host != "web2.example.com" || all.Events[10].Host != "web1.example.com" {
 		t.Fatalf("all: %d events, next %q: %+v", len(all.Events), all.Next, all.Events)
 	}
 	// Paging back gives every event once, in the same order.
@@ -101,7 +101,7 @@ func TestHistory(t *testing.T) {
 		t.Errorf("paging: %d events instead of %d", len(paged), len(all.Events))
 	}
 	// Narrowed down.
-	if p := page("?host=web2"); len(p.Events) != 5 {
+	if p := page("?host=web2.example.com"); len(p.Events) != 5 {
 		t.Errorf("one host: %d", len(p.Events))
 	}
 	changes := page("?only=changes")
@@ -128,7 +128,7 @@ func TestHistory(t *testing.T) {
 			t.Errorf("%s: %d", q, code)
 		}
 	}
-	if code, _ := send("GET", "/v1/history", Token(secret, "web1"), nil); code != http.StatusUnauthorized {
+	if code, _ := send("GET", "/v1/history", Token(secret, "web1.example.com"), nil); code != http.StatusUnauthorized {
 		t.Errorf("node token: %d", code)
 	}
 	// Old days are dropped when a new day begins.

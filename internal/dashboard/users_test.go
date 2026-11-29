@@ -127,7 +127,7 @@ func TestSignInRolesAndLockout(t *testing.T) {
 	if _, body, _ := do(ann, "GET", "/api/me", ""); !strings.Contains(body, `"user":"ann"`) || !strings.Contains(body, `"can_act":true`) {
 		t.Errorf("me: %s", body)
 	}
-	if code, _, _ := do(ann, "POST", "/api/hosts/web1/actions", action); code != 202 || !strings.Contains(src.sent[len(src.sent)-1], `"requested_by":"ann (console)"`) {
+	if code, _, _ := do(ann, "POST", "/api/hosts/web1.example.com/actions", action); code != 202 || !strings.Contains(src.sent[len(src.sent)-1], `"requested_by":"ann (console)"`) {
 		t.Errorf("operator action: %d %v", code, src.sent)
 	}
 
@@ -138,7 +138,7 @@ func TestSignInRolesAndLockout(t *testing.T) {
 		t.Errorf("viewer overview: %d %s", code, body)
 	}
 	sent := len(src.sent)
-	if code, body, _ := do(bob, "POST", "/api/hosts/web1/actions", action); code != 403 || !strings.Contains(body, "operator role") || len(src.sent) != sent {
+	if code, body, _ := do(bob, "POST", "/api/hosts/web1.example.com/actions", action); code != 403 || !strings.Contains(body, "operator role") || len(src.sent) != sent {
 		t.Errorf("viewer action: %d %s", code, body)
 	}
 

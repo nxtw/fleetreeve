@@ -198,6 +198,11 @@ func token(o *options) error {
 		return nil
 	}
 	for _, h := range o.args {
+		if err := compile.FullName(h); err != nil {
+			return fmt.Errorf("%v: a token is for the name the server knows the host by", err)
+		}
+	}
+	for _, h := range o.args {
 		if len(o.args) == 1 {
 			fmt.Println(pull.Token(secret, h))
 		} else {
@@ -267,10 +272,9 @@ func pullCmd(ctx context.Context, o *options) (int, error) {
 	if tok == "" {
 		return 1, fmt.Errorf("pull needs the node token: -token-file <file> or $FLEETREEVE_TOKEN")
 	}
-	host := o.host
-	if host == "" {
-		host, _ = os.Hostname()
-		host = strings.SplitN(host, ".", 2)[0]
+	host, err := nodeName(o.host)
+	if err != nil {
+		return 1, err
 	}
 	client, err := pull.NewClient(o.server, host, tok, o.ca, o.insecure)
 	if err != nil {
@@ -830,4 +834,21 @@ func status(ctx context.Context, o *options) (int, error) {
 		fmt.Printf("%-*s  %s  never reported\n", width, m, ui.c(yellow, "unknown"))
 	}
 	return code, nil
+}
+
+// nodeName is what a host calls itself to the server: the name it was
+// given, or else the machine's own full name. The server knows hosts by
+// their full name only, so a short one is not sent.
+func nodeName(given string) (string, error) {
+	if given != "" {
+		if err := compile.FullName(given); err != nil {
+			return "", fmt.Errorf("-host: %v", err)
+		}
+		return given, nil
+	}
+	name := fmt.Sprint(facts.Collect()["fqdn"])
+	if err := compile.FullName(name); err != nil {
+		return "", fmt.Errorf("this machine does not know its full name (it says %q): give the name the server knows it by with -host <name.domain>", name)
+	}
+	return name, nil
 }

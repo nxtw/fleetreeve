@@ -8,14 +8,14 @@
 #
 # What it does to the machine: installs nginx, haproxy, postgresql-server
 # and firewalld; creates the admin accounts; adds an sshd drop-in.
-# The host's own settings are in data/hosts/vm1.yaml.
+# The host's own settings are in data/hosts/vm1.example.com.yaml.
 groups:
-  web: {hosts: [vm1]}
-  lb:  {hosts: [vm1]}
-  db:  {hosts: [vm1]}
+  web: {hosts: [vm1.example.com]}
+  lb:  {hosts: [vm1.example.com]}
+  db:  {hosts: [vm1.example.com]}
 
 hosts:
-  vm1:
+  vm1.example.com:
     address: 192.0.2.10
     user: deploy
     become: true

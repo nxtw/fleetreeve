@@ -77,7 +77,7 @@ func TestEnrollPackaged(t *testing.T) {
 	if !isPackaged(map[string]any{"fleetreeve": map[string]any{"packaged": true}}) || isPackaged(map[string]any{}) {
 		t.Fatal("package detection")
 	}
-	cat := enrollCatalog(enrollSpec{Server: "https://fleetreeve.example.com:8140", Host: "web1", Token: "tok", Every: 15 * time.Minute, CA: []byte("PEM"), Packaged: true})
+	cat := enrollCatalog(enrollSpec{Server: "https://fleetreeve.example.com:8140", Host: "web1.example.com", Token: "tok", Every: 15 * time.Minute, CA: []byte("PEM"), Packaged: true})
 	got := order(t, cat)
 	want := "file[/etc/systemd/system/fleetreeve-pull.service] file[/usr/local/bin/fleetreeve] exec[systemctl daemon-reload] " +
 		"file[/etc/fleetreeve] file[/etc/fleetreeve/token] file[/etc/fleetreeve/pull.conf] file[/etc/fleetreeve/ca.pem] service[fleetreeve-pull]"
@@ -86,7 +86,7 @@ func TestEnrollPackaged(t *testing.T) {
 	}
 	for _, r := range cat.Resources {
 		if r.Title == enrollConf {
-			want := "FLEETREEVE_SERVER=\"https://fleetreeve.example.com:8140\"\nFLEETREEVE_HOST=\"web1\"\nFLEETREEVE_TOKEN_FILE=/etc/fleetreeve/token\nFLEETREEVE_EVERY=15m0s\nFLEETREEVE_CA=/etc/fleetreeve/ca.pem\n"
+			want := "FLEETREEVE_SERVER=\"https://fleetreeve.example.com:8140\"\nFLEETREEVE_HOST=\"web1.example.com\"\nFLEETREEVE_TOKEN_FILE=/etc/fleetreeve/token\nFLEETREEVE_EVERY=15m0s\nFLEETREEVE_CA=/etc/fleetreeve/ca.pem\n"
 			if !strings.HasSuffix(r.Str("content"), want) {
 				t.Errorf("pull.conf:\n%s", r.Str("content"))
 			}
@@ -100,7 +100,7 @@ func TestEnrollPackaged(t *testing.T) {
 // enroll -rpm: the package is uploaded and installed before the service
 // is configured and started, and an unpackaged enrolment is cleaned up.
 func TestEnrollWithRPM(t *testing.T) {
-	cat := enrollCatalog(enrollSpec{Server: "https://c:8140", Host: "web1", Token: "tok", Every: time.Minute, Packaged: true, RPM: []byte{0xed, 0xab, 0xee, 0xdb}})
+	cat := enrollCatalog(enrollSpec{Server: "https://c:8140", Host: "web1.example.com", Token: "tok", Every: time.Minute, Packaged: true, RPM: []byte{0xed, 0xab, 0xee, 0xdb}})
 	got := order(t, cat)
 	want := "file[/var/cache/fleetreeve] file[/var/cache/fleetreeve/fleetreeve.rpm] exec[install fleetreeve package] " +
 		"file[/etc/systemd/system/fleetreeve-pull.service] file[/usr/local/bin/fleetreeve] exec[systemctl daemon-reload] " +
@@ -156,16 +156,16 @@ func TestEnrollable(t *testing.T) {
 }
 
 func TestUnenrollIsEnrollRemove(t *testing.T) {
-	got := unalias([]string{"unenroll", "web1", "-plan"})
-	if want := []string{"enroll", "-remove", "web1", "-plan"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("unenroll web1 -plan became %v, want %v", got, want)
+	got := unalias([]string{"unenroll", "web1.example.com", "-plan"})
+	if want := []string{"enroll", "-remove", "web1.example.com", "-plan"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("unenroll web1.example.com -plan became %v, want %v", got, want)
 	}
-	if got := unalias([]string{"enroll", "web1"}); !reflect.DeepEqual(got, []string{"enroll", "web1"}) {
+	if got := unalias([]string{"enroll", "web1.example.com"}); !reflect.DeepEqual(got, []string{"enroll", "web1.example.com"}) {
 		t.Errorf("enroll was rewritten to %v", got)
 	}
 	// It is the enroll command from there on: the same settings apply.
 	o, err := parse("enroll", got[1:])
-	if err != nil || !o.remove || !o.plan || len(o.args) != 1 || o.args[0] != "web1" {
+	if err != nil || !o.remove || !o.plan || len(o.args) != 1 || o.args[0] != "web1.example.com" {
 		t.Errorf("parsed as %+v, %v", o, err)
 	}
 }

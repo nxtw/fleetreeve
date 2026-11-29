@@ -26,7 +26,7 @@ func TestServerOffersClientPackages(t *testing.T) {
 	s := &Server{Packages: dir, Version: "1.2.3", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
-	c, err := NewClient(srv.URL, "web1", "", "", true)
+	c, err := NewClient(srv.URL, "web1.example.com", "", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

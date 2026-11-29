@@ -25,7 +25,7 @@ plan:
 
 	// Top-level settings apply everywhere, a section only to its command;
 	// relative paths are taken from the file's directory.
-	o, err := parse("enroll", []string{"web1"})
+	o, err := parse("enroll", []string{"web1.example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}

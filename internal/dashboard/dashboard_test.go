@@ -50,9 +50,9 @@ func (f *fakeServer) SendExec(_ context.Context, path string, body any) ([]byte,
 
 func (f *fakeServer) Send(_ context.Context, method, path string, body any) ([]byte, error) {
 	if method == "GET" && path == "/v1/actions" {
-		return []byte(`{"pending":[{"id":"p1","host":"web1","kind":"command","command":"cat /etc/shadow"}],
-			"results":[{"id":"r1","host":"web1","kind":"command","command":"cat /etc/shadow","output":"root:$6$secret","status":"done"},
-			           {"id":"r2","host":"web1","kind":"apply","status":"done","detail":"3 resources · in sync"}]}`), nil
+		return []byte(`{"pending":[{"id":"p1","host":"web1.example.com","kind":"command","command":"cat /etc/shadow"}],
+			"results":[{"id":"r1","host":"web1.example.com","kind":"command","command":"cat /etc/shadow","output":"root:$6$secret","status":"done"},
+			           {"id":"r2","host":"web1.example.com","kind":"apply","status":"done","detail":"3 resources · in sync"}]}`), nil
 	}
 	b, _ := json.Marshal(body)
 	f.sent = append(f.sent, method+" "+path+" "+string(b))
@@ -63,8 +63,8 @@ func (f *fakeServer) Get(_ context.Context, path string) ([]byte, error) {
 	if f.down {
 		return nil, fmt.Errorf("server unavailable: connection refused")
 	}
-	entry := pull.StatusEntry{Host: "web1", Manifest: "site", Source: "pull", Mode: "apply", State: "failed"}
-	host := pull.HostInfo{Name: "web1", Groups: []string{"web"}, Source: "inventory", Reports: []pull.StatusEntry{entry},
+	entry := pull.StatusEntry{Host: "web1.example.com", Manifest: "site", Source: "pull", Mode: "apply", State: "failed"}
+	host := pull.HostInfo{Name: "web1.example.com", Groups: []string{"web"}, Source: "inventory", Reports: []pull.StatusEntry{entry},
 		Vars: map[string]any{"db_password": "hunter2"}}
 	switch path {
 	case "/v1/health":
@@ -73,10 +73,10 @@ func (f *fakeServer) Get(_ context.Context, path string) ([]byte, error) {
 		return json.Marshal(pull.StatusResponse{Reports: []pull.StatusEntry{entry}, Missing: []string{}})
 	case "/v1/hosts":
 		return json.Marshal(map[string]any{"hosts": []pull.HostInfo{host}})
-	case "/v1/hosts/web1":
+	case "/v1/hosts/web1.example.com":
 		return json.Marshal(host)
-	case "/v1/hosts/web1/reports/site":
-		return json.Marshal(pull.Report{Host: "web1", Manifest: "site", Error: "boom"})
+	case "/v1/hosts/web1.example.com/reports/site":
+		return json.Marshal(pull.Report{Host: "web1.example.com", Manifest: "site", Error: "boom"})
 	}
 	return nil, fmt.Errorf("server refused (404 Not Found): no such host")
 }
@@ -139,7 +139,7 @@ func TestDashboard(t *testing.T) {
 	if strings.Contains(body, "hunter2") || strings.Contains(body, "db_password") {
 		t.Error("overview leaks host variables")
 	}
-	code, body = get(t, ts.URL+"/api/hosts/web1", "", "")
+	code, body = get(t, ts.URL+"/api/hosts/web1.example.com", "", "")
 	if code != 200 || strings.Contains(body, "hunter2") || !strings.Contains(body, `"error":"boom"`) || !strings.Contains(body, `"state":"failed"`) {
 		t.Errorf("host detail: %d %s", code, body)
 	}
@@ -197,7 +197,7 @@ func TestDashboardActions(t *testing.T) {
 	ts := httptest.NewServer(d.Handler())
 	defer ts.Close()
 	post := func(user string, header bool) (int, string) {
-		req, _ := http.NewRequest("POST", ts.URL+"/api/hosts/web1/actions", strings.NewReader(`{"manifest":"site","kind":"rollback","resource":"file[/etc/motd]","host":"other","requested_by":"forged"}`))
+		req, _ := http.NewRequest("POST", ts.URL+"/api/hosts/web1.example.com/actions", strings.NewReader(`{"manifest":"site","kind":"rollback","resource":"file[/etc/motd]","host":"other","requested_by":"forged"}`))
 		if user != "" {
 			if c := signIn(t, ts.URL, user, "s3cret"); c != nil {
 				req.AddCookie(c)
@@ -235,7 +235,7 @@ func TestDashboardActions(t *testing.T) {
 	}
 	// The host comes from the URL and the requester from the login, not
 	// from what the browser sent.
-	if sent := src.sent[0]; !strings.HasPrefix(sent, "POST /v1/hosts/web1/actions ") || !strings.Contains(sent, `"host":"web1"`) || !strings.Contains(sent, `"requested_by":"ops (console)"`) || strings.Contains(sent, "forged") {
+	if sent := src.sent[0]; !strings.HasPrefix(sent, "POST /v1/hosts/web1.example.com/actions ") || !strings.Contains(sent, `"host":"web1.example.com"`) || !strings.Contains(sent, `"requested_by":"ops (console)"`) || strings.Contains(sent, "forged") {
 		t.Errorf("passed on: %s", sent)
 	}
 	d.poll(context.Background())
@@ -280,8 +280,8 @@ func TestHostStateAndDemo(t *testing.T) {
 	if len(first.Events) != 20 || len(second.Events) != 20 || first.Next == "" || second.Events[0].Time >= first.Events[19].Time {
 		t.Errorf("paging: %d then %d events, next %q", len(first.Events), len(second.Events), first.Next)
 	}
-	for _, e := range page("?only=changes&host=web-ams-01&limit=30").Events {
-		if e.Host != "web-ams-01" || !e.Eventful() {
+	for _, e := range page("?only=changes&host=web-ams-01.example.com&limit=30").Events {
+		if e.Host != "web-ams-01.example.com" || !e.Eventful() {
 			t.Errorf("filter let through: %+v", e)
 		}
 	}

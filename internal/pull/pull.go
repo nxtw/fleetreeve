@@ -364,6 +364,13 @@ func (s *Server) registerHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
+	if err := compile.FullName(name); err != nil {
+		apiError(w, "hosts are known by their full name: "+err.Error(), http.StatusBadRequest)
+		return
+	} else if name == "localhost" {
+		apiError(w, "localhost is not a name for a host", http.StatusBadRequest)
+		return
+	}
 	var e HostEntry
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&e); err != nil {
 		apiError(w, "bad request: "+err.Error(), http.StatusBadRequest)
@@ -427,7 +434,39 @@ func (s *Server) unregisterHost(w http.ResponseWriter, r *http.Request) {
 			s.Log.Info("host unregistered", "remote", r.RemoteAddr, "host", name)
 		}
 	}
+	// A host that the inventory does not list either is gone: what it
+	// last reported would stay in the status for good, and what waited
+	// for it would wait for ever.
+	if inv, err := compile.LoadInventoryAnyNames(s.Inventory); err == nil {
+		if _, listed := inv.Host(name); !listed {
+			if n := RemoveReports(s.Reports, name); n > 0 {
+				s.Log.Info("reports of a host that left removed", "host", name, "reports", n)
+			}
+			if s.Actions != "" {
+				actionsMu.Lock()
+				s.storePending(name, nil)
+				actionsMu.Unlock()
+			}
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// RemoveReports removes the reports kept of one host from a directory of
+// reports, and says how many there were.
+func RemoveReports(dir, host string) int {
+	if dir == "" || host == "" || filepath.Base(host) != host || strings.HasPrefix(host, ".") || strings.ContainsAny(host, "*?[\\") {
+		return 0
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*@"+host+".json"))
+	files = append(files, filepath.Join(dir, host+".json"))
+	n := 0
+	for _, f := range files {
+		if os.Remove(f) == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // join lets a new node obtain its own token by presenting a join token.

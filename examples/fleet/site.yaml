@@ -3,7 +3,7 @@
 #   fleetreeve validate -i inventory.yaml site.yaml       # offline check of every host
 #   fleetreeve plan     -i inventory.yaml site.yaml       # what would change, with diffs
 #   fleetreeve apply    -i inventory.yaml -l web site.yaml
-#   fleetreeve graph    -i inventory.yaml -l lb1 site.yaml | dot -Tsvg > lb1.svg
+#   fleetreeve graph    -i inventory.yaml -l lb1.example.com site.yaml | dot -Tsvg > lb1.svg
 #   fleetreeve state    -i inventory.yaml site.yaml       # what fleetreeve manages per host
 #
 # Written for the Red Hat family. base, admins, ssh, web and loadbalancer
@@ -17,8 +17,8 @@ name: fleet
 #
 #   data/hosts/<host>.yaml  >  data/groups/<group>.yaml  >  data/os/<family>.yaml  >  data/common.yaml
 #
-#   fleetreeve lookup -i inventory.yaml -l web2 -offline site.yaml            # all of web2's values, and their source
-#   fleetreeve lookup -i inventory.yaml -l web2 -offline site.yaml http_port  # why this one has that value
+#   fleetreeve lookup -i inventory.yaml -l web2.example.com -offline site.yaml            # all of web2.example.com's values, and their source
+#   fleetreeve lookup -i inventory.yaml -l web2.example.com -offline site.yaml http_port  # why this one has that value
 # Two things come from modules (modules/): nginx with a virtual-host type,
 # and firewalld with a port type. `fleetreeve module list` shows what they offer.
 data:

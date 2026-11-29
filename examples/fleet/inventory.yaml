@@ -11,12 +11,12 @@ defaults:                 # how to reach every host unless it says otherwise
   # ssh_args: ["-J", "bastion.example.com"]     # e.g. through a jump host
 
 groups:
-  web: {hosts: [web1, web2]}
-  lb:  {hosts: [lb1]}
-  db:  {hosts: [db1]}
+  web: {hosts: [web1.example.com, web2.example.com]}
+  lb:  {hosts: [lb1.example.com]}
+  db:  {hosts: [db1.example.com]}
 
 hosts:
-  web1: {address: 10.0.1.11}
-  web2: {address: 10.0.1.12}
-  lb1:  {address: 10.0.1.5}
-  db1:  {address: 10.0.2.21, port: 2222}
+  web1.example.com: {address: 10.0.1.11}
+  web2.example.com: {address: 10.0.1.12}
+  lb1.example.com:  {address: 10.0.1.5}
+  db1.example.com:  {address: 10.0.2.21, port: 2222}

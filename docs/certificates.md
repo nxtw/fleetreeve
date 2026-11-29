@@ -73,7 +73,7 @@ alone then opens nothing but that first certificate request.
 Such a host has to start over, and only an administrator can let it:
 
 ```sh
-fleetreeve enroll web3 -new-cert
+fleetreeve enroll web3.example.com -new-cert
 ```
 
 That revokes the host's certificate in Vault, has the server forget it and
@@ -86,7 +86,7 @@ certificate too.
 Enrol it with the new server, as you would a new host:
 
 ```sh
-fleetreeve enroll web3
+fleetreeve enroll web3.example.com
 ```
 
 The host still holds the certificate its old server gave it, which the new
@@ -433,8 +433,8 @@ it; and whether certificates are required.
 
 ```
 $ fleetreeve vault certs
-web1  valid until 24-11-2026 17:14  24:5b:1e:6e:87:14:9a:67:46:c9:5e:d9:76:e0:e3:3a:17:39:cf:7b
-web2  valid until 24-11-2026 17:20  4b:fb:56:a0:81:b7:9f:72:27:5f:be:02:6c:11:d3:9e:50:aa:17:c4
+web1.example.com  valid until 24-11-2026 17:14  24:5b:1e:6e:87:14:9a:67:46:c9:5e:d9:76:e0:e3:3a:17:39:cf:7b
+web2.example.com  valid until 24-11-2026 17:20  4b:fb:56:a0:81:b7:9f:72:27:5f:be:02:6c:11:d3:9e:50:aa:17:c4
 2 host(s) with a certificate. Hosts must show their certificate.
 ```
 

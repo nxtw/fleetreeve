@@ -22,7 +22,7 @@ func TestServerExportsBetweenHosts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	inventory := "groups:\n  web: {hosts: [web1, web2]}\n  lb: {hosts: [lb1]}\nhosts:\n  web1: {address: 10.0.0.11}\n  web2: {address: 10.0.0.12}\n  lb1: {address: 10.0.0.1}\n"
+	inventory := "groups:\n  web: {hosts: [web1.example.com, web2.example.com]}\n  lb: {hosts: [lb1.example.com]}\nhosts:\n  web1.example.com: {address: 10.0.0.11}\n  web2.example.com: {address: 10.0.0.12}\n  lb1.example.com: {address: 10.0.0.1}\n"
 	write("inv.yaml", inventory)
 	write("site.yaml", `
 resources:
@@ -60,36 +60,36 @@ resources:
 		return strings.Join(ids, " ")
 	}
 	// Before any web server has been by, there is nothing to collect.
-	if got := titles(catalog("lb1")); got != "" {
+	if got := titles(catalog("lb1.example.com")); got != "" {
 		t.Errorf("the load balancer before anyone exported: %q", got)
 	}
-	catalog("web1")
-	if got := titles(catalog("lb1")); got != "line[backend web1]" {
-		t.Errorf("after web1: %q", got)
+	catalog("web1.example.com")
+	if got := titles(catalog("lb1.example.com")); got != "line[backend web1.example.com]" {
+		t.Errorf("after web1.example.com: %q", got)
 	}
-	catalog("web2")
-	if got := titles(catalog("lb1")); got != "line[backend web1] line[backend web2]" {
-		t.Errorf("after web2: %q", got)
+	catalog("web2.example.com")
+	if got := titles(catalog("lb1.example.com")); got != "line[backend web1.example.com] line[backend web2.example.com]" {
+		t.Errorf("after web2.example.com: %q", got)
 	}
 	// A host taken out of the inventory takes its exports with it, at once.
-	write("inv.yaml", strings.Replace(strings.Replace(inventory, "[web1, web2]", "[web1]", 1), "  web2: {address: 10.0.0.12}\n", "", 1))
-	if got := titles(catalog("lb1")); got != "line[backend web1]" {
-		t.Errorf("after web2 left the inventory: %q", got)
+	write("inv.yaml", strings.Replace(strings.Replace(inventory, "[web1.example.com, web2.example.com]", "[web1.example.com]", 1), "  web2.example.com: {address: 10.0.0.12}\n", "", 1))
+	if got := titles(catalog("lb1.example.com")); got != "line[backend web1.example.com]" {
+		t.Errorf("after web2.example.com left the inventory: %q", got)
 	}
 	// A host that stops exporting is forgotten when it next fetches its catalog.
 	write("site.yaml", "resources:\n  - collect: line\n    tag: backends\n    when: host.groups has \"lb\"\n")
-	catalog("web1")
-	if got := titles(catalog("lb1")); got != "" {
-		t.Errorf("after web1 stopped exporting: %q", got)
+	catalog("web1.example.com")
+	if got := titles(catalog("lb1.example.com")); got != "" {
+		t.Errorf("after web1.example.com stopped exporting: %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(store, "web1.json")); !os.IsNotExist(err) {
-		t.Error("what web1 exported is still kept")
+	if _, err := os.Stat(filepath.Join(store, "web1.example.com.json")); !os.IsNotExist(err) {
+		t.Error("what web1.example.com exported is still kept")
 	}
 
 	// A server without a place for them says so, instead of dropping exports.
 	s.Exports = ""
 	write("site.yaml", "resources:\n  - file: /a\n    content: a\n    export: true\n")
-	c, _ := NewClient(srv.URL, "web1", Token(secret, "web1"), "", true)
+	c, _ := NewClient(srv.URL, "web1.example.com", Token(secret, "web1.example.com"), "", true)
 	if _, err := c.Catalog(context.Background(), map[string]any{}); err == nil || !strings.Contains(err.Error(), "need a place where they are kept") {
 		t.Errorf("exporting on a server without a store: %v", err)
 	}

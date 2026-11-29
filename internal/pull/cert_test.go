@@ -196,7 +196,7 @@ func (v *fakeVault) serveKV(w http.ResponseWriter, r *http.Request, allowed bool
 // administrator says so.
 func TestHostCertificates(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "inv.yaml"), []byte("hosts:\n  web1: {}\n  web2: {}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "inv.yaml"), []byte("hosts:\n  web1.example.com: {}\n  web2.example.com: {}\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "site.yaml"), []byte("name: site\nresources: []\n"), 0o644)
 	secret := []byte(strings.Repeat("s", 32))
 	fv, vts := newFakeVault(t)
@@ -244,7 +244,7 @@ func TestHostCertificates(t *testing.T) {
 	facts := map[string]any{"os": map[string]any{"family": "debian"}}
 
 	// The server says what it expects.
-	web1 := client("web1")
+	web1 := client("web1.example.com")
 	if h, err := web1.Health(ctx); err != nil || h["certificates"] != "vault" || h["require_certificate"] != true {
 		t.Fatalf("health: %v %v", h, err)
 	}
@@ -253,7 +253,7 @@ func TestHostCertificates(t *testing.T) {
 		t.Fatalf("catalog with only a token: %v", err)
 	}
 	// ...but it does get the host its first certificate, for its own name.
-	first, err := obtain(web1, "web1")
+	first, err := obtain(web1, "web1.example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,23 +265,23 @@ func TestHostCertificates(t *testing.T) {
 	if _, err := web1.Catalog(ctx, facts); err != nil {
 		t.Fatal(err)
 	}
-	thief := client("web1")
-	if _, err := obtain(thief, "web1"); err == nil || !strings.Contains(err.Error(), "already has a certificate") {
+	thief := client("web1.example.com")
+	if _, err := obtain(thief, "web1.example.com"); err == nil || !strings.Contains(err.Error(), "already has a certificate") {
 		t.Errorf("a second certificate with the token: %v", err)
 	}
-	if _, err := NewClientCA(ts.URL, "web2", Token(secret, "web1"), serverCA, false); err != nil {
+	if _, err := NewClientCA(ts.URL, "web2.example.com", Token(secret, "web1.example.com"), serverCA, false); err != nil {
 		t.Fatal(err)
 	}
-	other, _ := NewClientCA(ts.URL, "web2", "", serverCA, false)
+	other, _ := NewClientCA(ts.URL, "web2.example.com", "", serverCA, false)
 	other.WithCert(first, first+".key")
 	if _, err := other.Catalog(ctx, facts); err == nil {
-		t.Error("web1's certificate was accepted for web2")
+		t.Error("web1.example.com's certificate was accepted for web2.example.com")
 	}
 	// Renewal: the certificate itself is the credential. The old one
 	// works until the new one has been used, then no more.
-	old := client("web1")
+	old := client("web1.example.com")
 	old.WithCert(first, first+".key")
-	if _, err := obtain(web1, "web1"); err != nil {
+	if _, err := obtain(web1, "web1.example.com"); err != nil {
 		t.Fatalf("renewal: %v", err)
 	}
 	if _, err := old.Catalog(ctx, facts); err != nil {
@@ -296,21 +296,21 @@ func TestHostCertificates(t *testing.T) {
 	}
 	// A certificate the authority did not sign is no certificate.
 	rogueKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(102), Subject: pkix.Name{CommonName: "web1"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(102), Subject: pkix.Name{CommonName: "web1.example.com"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
 	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &rogueKey.PublicKey, rogueKey)
 	keyDER, _ := x509.MarshalPKCS8PrivateKey(rogueKey)
 	rogueFile := filepath.Join(t.TempDir(), "rogue.crt")
 	os.WriteFile(rogueFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
 	os.WriteFile(rogueFile+".key", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o600)
-	rogue, _ := NewClientCA(ts.URL, "web1", "", serverCA, false)
+	rogue, _ := NewClientCA(ts.URL, "web1.example.com", "", serverCA, false)
 	rogue.WithCert(rogueFile, rogueFile+".key")
 	if _, err := rogue.Catalog(ctx, facts); err == nil {
 		t.Error("a self-signed certificate was accepted")
 	}
 	// Enrolling the host again (it was rebuilt) starts it over: the old
 	// certificates are revoked at the authority, and the token works once more.
-	admin, _ := NewClientCA(ts.URL, "web1", "", serverCA, false)
-	if _, err := admin.RegisterHost(ctx, AdminToken(secret), HostEntry{Name: "web1", NewCert: true}); err != nil {
+	admin, _ := NewClientCA(ts.URL, "web1.example.com", "", serverCA, false)
+	if _, err := admin.RegisterHost(ctx, AdminToken(secret), HostEntry{Name: "web1.example.com", NewCert: true}); err != nil {
 		t.Fatal(err)
 	}
 	if len(fv.revoked) == 0 || !strings.Contains(fv.revoked[0], ":") && len(fv.revoked[0]) > 2 {
@@ -323,8 +323,8 @@ func TestHostCertificates(t *testing.T) {
 	if _, err := web1.Catalog(ctx, facts); err == nil {
 		t.Error("the certificate of before the re-enrolment still works")
 	}
-	rebuilt := client("web1")
-	if _, err := obtain(rebuilt, "web1"); err != nil {
+	rebuilt := client("web1.example.com")
+	if _, err := obtain(rebuilt, "web1.example.com"); err != nil {
 		t.Fatalf("a certificate after re-enrolment: %v", err)
 	}
 	if _, err := rebuilt.Catalog(ctx, facts); err != nil {
@@ -334,12 +334,12 @@ func TestHostCertificates(t *testing.T) {
 	if _, err := obtain(client("stranger"), "stranger"); err == nil {
 		t.Error("a certificate for a host the server does not know")
 	}
-	if _, err := client("web2").Cert(ctx, []byte("not a request")); err == nil || !strings.Contains(err.Error(), "not a PEM") {
+	if _, err := client("web2.example.com").Cert(ctx, []byte("not a request")); err == nil || !strings.Contains(err.Error(), "not a PEM") {
 		t.Errorf("a broken request: %v", err)
 	}
 	// Without the requirement, tokens keep working next to certificates.
 	s.RequireCert = false
-	if _, err := client("web2").Catalog(ctx, facts); err != nil {
+	if _, err := client("web2.example.com").Catalog(ctx, facts); err != nil {
 		t.Errorf("token when certificates are optional: %v", err)
 	}
 	// What the server knows of certificates can be listed, and a host's
@@ -354,20 +354,20 @@ func TestHostCertificates(t *testing.T) {
 		json.Unmarshal(b, &l)
 		return l
 	}
-	if l := list(); len(l.Certificates) != 1 || l.Certificates[0].Host != "web1" || l.Certificates[0].Expired || l.Certificates[0].Serial == "" || l.Authority != "vault" {
+	if l := list(); len(l.Certificates) != 1 || l.Certificates[0].Host != "web1.example.com" || l.Certificates[0].Expired || l.Certificates[0].Serial == "" || l.Authority != "vault" {
 		t.Errorf("list: %+v", l)
 	}
 	before := len(fv.revoked)
-	if _, err := admin.Send(ctx, http.MethodDelete, "/v1/certs/web1", APIToken(secret, "read"), nil); err == nil {
+	if _, err := admin.Send(ctx, http.MethodDelete, "/v1/certs/web1.example.com", APIToken(secret, "read"), nil); err == nil {
 		t.Error("the read token could revoke")
 	}
-	if _, err := admin.Send(ctx, http.MethodDelete, "/v1/certs/web1", AdminToken(secret), nil); err != nil {
+	if _, err := admin.Send(ctx, http.MethodDelete, "/v1/certs/web1.example.com", AdminToken(secret), nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(fv.revoked) != before+1 || len(list().Certificates) != 0 {
 		t.Errorf("after revoking: %d revoked, list %+v", len(fv.revoked)-before, list())
 	}
-	if _, err := admin.Send(ctx, http.MethodDelete, "/v1/certs/web1", AdminToken(secret), nil); err == nil || !strings.Contains(err.Error(), "no certificate on record") {
+	if _, err := admin.Send(ctx, http.MethodDelete, "/v1/certs/web1.example.com", AdminToken(secret), nil); err == nil || !strings.Contains(err.Error(), "no certificate on record") {
 		t.Errorf("revoking twice: %v", err)
 	}
 	// Where tokens still count, a host showing a certificate that was
@@ -378,8 +378,8 @@ func TestHostCertificates(t *testing.T) {
 	if _, err := rebuilt.Catalog(ctx, facts); err != nil || !rebuilt.CertRefused() {
 		t.Errorf("a revoked certificate where tokens count: err %v, told: no", err)
 	}
-	again := client("web1")
-	if _, err := obtain(again, "web1"); err != nil {
+	again := client("web1.example.com")
+	if _, err := obtain(again, "web1.example.com"); err != nil {
 		t.Errorf("a new certificate after revoking: %v", err)
 	}
 	_ = bytes.MinRead

@@ -19,7 +19,7 @@ import (
 //	  common.yaml               every host
 //	  os/redhat.yaml            hosts of that OS family
 //	  groups/web.yaml           hosts in that inventory group
-//	  hosts/web2.yaml           that one host
+//	  hosts/web2.example.com.yaml   that one host
 //
 // That is the default hierarchy, used when a `data` directory sits next to
 // the manifest. A manifest can define its own with the top-level `data:` key.

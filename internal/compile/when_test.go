@@ -18,7 +18,7 @@ func whenData() map[string]any {
 		"daemon":      map[string]any{"log-driver": "json-file", "live": true},
 		"item":        map[string]any{"name": "alice", "admin": true, "in": "x"},
 		"facts":       map[string]any{"os": map[string]any{"family": "redhat", "name": "centos"}, "selinux": "enforcing"},
-		"host":        map[string]any{"name": "web1", "groups": []any{"web", "docker"}},
+		"host":        map[string]any{"name": "web1.example.com", "groups": []any{"web", "docker"}},
 	}
 }
 

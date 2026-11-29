@@ -32,7 +32,7 @@ $ fleetreeve plan site.yaml
 - State holds resource names, a digest of the desired attributes and
   timestamps — never attribute values, so no file contents or secrets.
 - There is one state per manifest **name** and inventory host
-  (`site@web1.json`). The name is the top-level `name:` key, or else the
+  (`site@web1.example.com.json`). The name is the top-level `name:` key, or else the
   file name (`site.yaml` → `site`). Two different manifests applied
   to the same node need different names, or each would remove the other's
   resources.

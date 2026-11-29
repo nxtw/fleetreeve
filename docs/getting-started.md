@@ -102,7 +102,7 @@ defaults:
   user: deploy          # a login that may use sudo without a password
   become: true
 hosts:
-  web1: {address: 10.0.1.11}
+  web1.example.com: {address: 10.0.1.11}
 ```
 
 ```sh
@@ -136,7 +136,7 @@ configuration in `/srv/fleetreeve`, and the machine itself as its first host.
 Then, from `/srv/fleetreeve`:
 
 ```sh
-fleetreeve enroll web1 -bootstrap-user <a login that exists on web1>
+fleetreeve enroll web1.example.com -bootstrap-user <a login that exists on web1.example.com>
 fleetreeve status
 ```
 

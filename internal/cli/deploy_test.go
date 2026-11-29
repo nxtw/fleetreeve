@@ -34,7 +34,7 @@ func TestClientDeployment(t *testing.T) {
 	build(node)
 	sha := func(p string) string { b, _ := os.ReadFile(p); return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
-	os.WriteFile(filepath.Join(dir, "inventory.yaml"), []byte("vars: {root: "+dir+"/out}\nhosts:\n  web1: {}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "inventory.yaml"), []byte("vars: {root: "+dir+"/out}\nhosts:\n  web1.example.com: {}\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "site.yaml"), []byte("resources:\n  - file: '{{ .root }}'\n    content: 'v={{ .host.name }}'\n"), 0o644)
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
@@ -76,7 +76,7 @@ func TestClientDeployment(t *testing.T) {
 	// `fleetreeve install`. On a machine that cannot host the service (no
 	// systemd, or not root) that is where it must stop - having proved
 	// that the downloaded build ran.
-	script := "curl -fsSL " + url + "/install.sh | sh -s -- -server " + url + " -join " + join + " -host web1"
+	script := "curl -fsSL " + url + "/install.sh | sh -s -- -server " + url + " -join " + join + " -host web1.example.com"
 	out, err = run("sh", "-c", script)
 	if runtime.GOOS != "linux" || os.Getuid() != 0 {
 		if err == nil || !(strings.Contains(out, "systemd") || strings.Contains(out, "needs root")) {
@@ -91,15 +91,15 @@ func TestClientDeployment(t *testing.T) {
 	}
 
 	// Self-update: without the flag the node keeps its build...
-	out, _ = run(server, "token", "-secret-file", "secret", "web1")
+	out, _ = run(server, "token", "-secret-file", "secret", "web1.example.com")
 	os.WriteFile(filepath.Join(dir, "token"), []byte(out), 0o600)
 	before := sha(node)
-	if out, err = run(node, "pull", "-server", url, "-host", "web1", "-token-file", "token"); err != nil || sha(node) != before {
+	if out, err = run(node, "pull", "-server", url, "-host", "web1.example.com", "-token-file", "token"); err != nil || sha(node) != before {
 		t.Fatalf("pull without -self-update: %v\n%s", err, out)
 	}
 	// ...with it, the binary is replaced by the server's build, restarts
 	// in place and completes the run.
-	out, err = run(node, "pull", "-server", url, "-host", "web1", "-token-file", "token", "-self-update")
+	out, err = run(node, "pull", "-server", url, "-host", "web1.example.com", "-token-file", "token", "-self-update")
 	if err != nil || !strings.Contains(out, "updated to the server's build") || !strings.Contains(out, "in sync") {
 		t.Fatalf("self-update: %v\n%s", err, out)
 	}
@@ -113,13 +113,13 @@ func TestClientDeployment(t *testing.T) {
 	// environment (/etc/fleetreeve/pull.conf).
 	env := exec.Command(node, "pull")
 	env.Dir = dir
-	env.Env = append(os.Environ(), "FLEETREEVE_CONFIG=none", "FLEETREEVE_STATE_DIR="+dir+"/state", "FLEETREEVE_SERVER="+url, "FLEETREEVE_HOST=web1", "FLEETREEVE_TOKEN_FILE="+dir+"/token")
+	env.Env = append(os.Environ(), "FLEETREEVE_CONFIG=none", "FLEETREEVE_STATE_DIR="+dir+"/state", "FLEETREEVE_SERVER="+url, "FLEETREEVE_HOST=web1.example.com", "FLEETREEVE_TOKEN_FILE="+dir+"/token")
 	if b, err := env.CombinedOutput(); err != nil || !strings.Contains(string(b), "in sync") {
 		t.Errorf("pull configured by environment: %v\n%s", err, b)
 	}
 
 	// Up to date now: nothing to do, and no restart loop.
-	if out, err = run(node, "pull", "-server", url, "-host", "web1", "-token-file", "token", "-self-update"); err != nil || strings.Contains(out, "updated") {
+	if out, err = run(node, "pull", "-server", url, "-host", "web1.example.com", "-token-file", "token", "-self-update"); err != nil || strings.Contains(out, "updated") {
 		t.Errorf("second pull: %v\n%s", err, out)
 	}
 }

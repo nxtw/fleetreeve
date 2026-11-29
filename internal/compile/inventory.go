@@ -52,7 +52,64 @@ func Localhost() *Inventory {
 	return &Inventory{Hosts: []*Host{h}, byName: map[string]*Host{h.Name: h}, groups: map[string]*group{}}
 }
 
+// FullName says whether a host may be called this: by its full name, the
+// machine's name with its domain (web1.example.com), which names one
+// machine wherever it is read. A short name (web1) is refused; so is an
+// address, which goes in the host's `address`. "localhost" is the one
+// exception: the machine a command is run on.
+func FullName(name string) error {
+	if name == "localhost" {
+		return nil
+	}
+	labels := strings.Split(name, ".")
+	if len(labels) < 2 {
+		return fmt.Errorf("%q is not a full name: write the host with its domain (%s.example.com)", name, name)
+	}
+	if len(name) > 253 {
+		return fmt.Errorf("%q is longer than a host name can be", name)
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' || strings.Trim(l, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != "" {
+			return fmt.Errorf("%q is not a host name: its parts are letters, digits and hyphens, with dots between them", name)
+		}
+	}
+	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+		return fmt.Errorf("%q is an address, not a name: call the host by its full name and give this as its `address`", name)
+	}
+	return nil
+}
+
+// ShortNames lists the hosts of an inventory that are not called by
+// their full name, in the order they were written.
+func (inv *Inventory) ShortNames() []string {
+	var out []string
+	for _, h := range inv.Hosts {
+		if FullName(h.Name) != nil {
+			out = append(out, h.Name)
+		}
+	}
+	return out
+}
+
+// LoadInventory reads an inventory. Every host in it must be called by
+// its full name (see FullName).
 func LoadInventory(path string) (*Inventory, error) {
+	inv, err := LoadInventoryAnyNames(path)
+	if err != nil {
+		return nil, err
+	}
+	if short := inv.ShortNames(); len(short) > 0 {
+		if len(short) == 1 {
+			return nil, fmt.Errorf("%s: host %v\n  A host that is known by a short name is renamed with: fleetreeve rename-host %s <full name>", path, FullName(short[0]), short[0])
+		}
+		return nil, fmt.Errorf("%s: hosts must be called by their full name, with the domain (web1.example.com); these are not: %s\n  A host that is known by a short name is renamed with: fleetreeve rename-host <name> <full name>", path, strings.Join(short, ", "))
+	}
+	return inv, nil
+}
+
+// LoadInventoryAnyNames reads an inventory without minding what its
+// hosts are called: for the commands that put that right.
+func LoadInventoryAnyNames(path string) (*Inventory, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -160,9 +217,10 @@ func (inv *Inventory) HasGroup(name string) bool { _, ok := inv.groups[name]; re
 // AddHost adds a host that is not in the inventory file, with its groups
 // and its own variables. Groups the inventory does not define are created
 // empty: the host is a member, but gets no variables from them. A host
-// that already exists is left as the file has it.
+// that already exists is left as the file has it, and one that is not
+// called by its full name is not added: it is not a host to the server.
 func (inv *Inventory) AddHost(name string, groups []string, vars map[string]any) bool {
-	if _, exists := inv.byName[name]; exists {
+	if _, exists := inv.byName[name]; exists || FullName(name) != nil {
 		return false
 	}
 	h := &Host{Name: name, Address: name, Connection: "ssh", Vars: vars}
