@@ -903,7 +903,9 @@ func setup(ctx context.Context, o *options) error {
 				pw = dashboard.GeneratePassword()
 				password = pw
 			}
-			users[ans.Admin] = dashboard.User{Name: ans.Admin, Role: dashboard.RoleAdmin, Hash: dashboard.HashPassword(pw)}
+			// A password made here is replaced at the first sign-in; one
+			// the administrator typed is their own.
+			users[ans.Admin] = dashboard.User{Name: ans.Admin, Role: dashboard.RoleAdmin, Hash: dashboard.HashPassword(pw), MustChange: password != ""}
 			if err := dashboard.SaveUsers(usersFile, users); err != nil {
 				return err
 			}

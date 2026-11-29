@@ -495,7 +495,13 @@ async function act(host, method, suffix, body) {
   openHost(host);
 }
 
-function closeDrawer() { $("drawer").classList.remove("is-open"); $("drawer").setAttribute("aria-hidden", "true"); $("scrim").hidden = true; }
+// While someone has to choose a password of their own, the panel that
+// asks for it stays: there is nothing else for them to do here.
+let mustChange = false;
+function closeDrawer() {
+  if (mustChange) return;
+  $("drawer").classList.remove("is-open"); $("drawer").setAttribute("aria-hidden", "true"); $("scrim").hidden = true;
+}
 
 // ---- tooltip ----
 function tipAt(x, y, title, text) {
@@ -522,6 +528,7 @@ async function whoami() {
     $("change-password").hidden = false;
     $("nav-accounts").hidden = !me.can_manage;
     minPassword = me.min_password || 12;
+    if (me.must_change) { mustChange = true; openChangePassword(); }
   } catch (_) { /* shown as unreachable by load() */ }
 }
 
@@ -764,7 +771,7 @@ function passwordNote(name, password) {
   } });
   return el("div", { class: "secret", role: "status" },
     el("p", {}, `Password for ${name}: `, el("code", { text: password }), " ", copy),
-    el("p", { class: "muted", text: "It is shown this once. Pass it on safely; they can replace it under Change password." }));
+    el("p", { class: "muted", text: "It is shown this once. Pass it on safely: they have to replace it with one of their own when they first sign in." }));
 }
 
 async function openAccounts(note) {
@@ -782,7 +789,7 @@ async function openAccounts(note) {
       onchange: (e) => attempt(async () => { await call("PATCH", "api/users/" + encodeURIComponent(u.name), { role: e.target.value }); }) },
       ROLES.map(([value, label]) => el("option", { value, selected: value === u.role, text: label })));
     const row = el("div", { class: "res account" },
-      el("div", { class: "res-id" }, u.name, you && el("span", { class: "tag", text: "you" }), u.fixed && el("span", { class: "tag", text: "set in the environment" })),
+      el("div", { class: "res-id" }, u.name, you && el("span", { class: "tag", text: "you" }), u.fixed && el("span", { class: "tag", text: "set in the environment" }), u.must_change && el("span", { class: "tag", text: "has not chosen a password yet" })),
       role);
     if (!u.fixed) row.append(el("div", { class: "actions" },
       el("button", { class: "link", type: "button", text: "Reset password…", onclick: () => confirmIn(row,
@@ -815,9 +822,11 @@ function confirmIn(row, question, label, go) {
 }
 
 function openChangePassword() {
-  openPanel("Change password", "Replace the password you sign in with.");
+  if (mustChange) openPanel("Choose your own password", "The password you signed in with was made for you. Replace it with one only you know; then the console opens.");
+  else openPanel("Change password", "Replace the password you sign in with.");
+  $("drawer-close").hidden = mustChange; // nothing to close it for
   const field = (label, auto) => { const i = el("input", { type: "password", autocomplete: auto, required: true }); return [el("label", {}, label, i), i]; };
-  const [l1, current] = field("Current password", "current-password");
+  const [l1, current] = field(mustChange ? "The password you were given" : "Current password", "current-password");
   const [l2, next] = field(`New password (at least ${minPassword} characters)`, "new-password");
   const [l3, again] = field("New password, again", "new-password");
   const error = el("p", { class: "signin-error", role: "alert", hidden: true });
@@ -828,6 +837,7 @@ function openChangePassword() {
     if (problem) { error.textContent = problem; error.hidden = false; return; }
     try {
       await call("POST", "api/password", { current: current.value, new: next.value });
+      if (mustChange) { location.reload(); return; } // now there is something to show
       $("drawer-body").replaceChildren(el("p", { class: "all-clear" }, stateIcon("ok"), "Your password is changed. Other devices you were signed in on are signed out."));
     } catch (err) { error.textContent = err.message; error.hidden = false; }
   } }, l1, l2, l3, error, el("button", { class: "button", type: "submit", text: "Change password" }));
@@ -848,6 +858,7 @@ async function load() {
   try {
     const r = await fetch("api/overview");
     if (r.status === 401) { location.replace("login"); return; } // signed out, or the session ended
+    if (r.status === 403 && (await r.clone().json().catch(() => ({}))).must_change) return; // nothing to show until they chose a password
     if (!r.ok) throw new Error(r.statusText);
     data = await r.json();
     if (!data.status) data.status = { reports: [], missing: [] };

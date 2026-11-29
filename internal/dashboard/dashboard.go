@@ -238,7 +238,7 @@ func (d *Dashboard) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		u, _ := d.identify(r)
 		writeJSON(w, http.StatusOK, map[string]any{"user": u.Name, "role": u.Role, "login": d.Users != nil, "can_act": d.canAct(r),
-			"can_exec": d.canExec(r), "can_manage": u.Role == RoleAdmin, "min_password": MinPassword})
+			"can_exec": d.canExec(r), "can_manage": u.Role == RoleAdmin, "min_password": MinPassword, "must_change": u.MustChange})
 	})
 	mux.HandleFunc("GET /api/users", d.listUsers)
 	mux.HandleFunc("POST /api/users", d.addUser)
@@ -568,6 +568,10 @@ func (d *Dashboard) history(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, page)
 }
 
+// mayBeforeChange is what an account may still ask for while it has to
+// replace its password: who it is, the change itself, and signing out.
+var mayBeforeChange = map[string]bool{"/api/me": true, "/api/password": true, "/api/logout": true}
+
 // secure adds basic auth (when configured) and conservative headers.
 func (d *Dashboard) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -580,12 +584,20 @@ func (d *Dashboard) secure(next http.Handler) http.Handler {
 		// needs) requires being signed in.
 		public := map[string]bool{"/healthz": true, "/login": true, "/login.js": true, "/app.css": true, "/api/login": true}
 		if d.Users != nil && !public[r.URL.Path] {
-			if _, ok := d.identify(r); !ok {
+			u, ok := d.identify(r)
+			if !ok {
 				if strings.HasPrefix(r.URL.Path, "/api/") {
 					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in first"})
 				} else {
 					http.Redirect(w, r, "/login", http.StatusSeeOther)
 				}
+				return
+			}
+			// A password someone else made is good for one thing: choosing
+			// one's own. Until then the account sees and does nothing here,
+			// whatever the page in the browser would allow.
+			if u.MustChange && strings.HasPrefix(r.URL.Path, "/api/") && !mayBeforeChange[r.URL.Path] {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "choose a password of your own first: the one you signed in with was made for you", "must_change": true})
 				return
 			}
 		}

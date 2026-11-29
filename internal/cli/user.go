@@ -35,7 +35,11 @@ func user(o *options) error {
 			fmt.Printf("No accounts in %s yet. Add one with: fleetreeve user add <name> -users %s\n", o.users, o.users)
 		}
 		for _, u := range dashboard.SortedUsers(users) {
-			fmt.Printf("%-24s %s\n", u.Name, u.Role)
+			note := ""
+			if u.MustChange {
+				note = "   (has not chosen a password of their own yet)"
+			}
+			fmt.Printf("%-24s %s%s\n", u.Name, u.Role, note)
 		}
 		return nil
 	case verb == "rm" && len(o.args) == 2:
@@ -94,7 +98,11 @@ func user(o *options) error {
 			return fmt.Errorf("that password is too short: use at least %d characters", dashboard.MinPassword)
 		}
 		_, existed := users[name]
-		users[name] = dashboard.User{Name: name, Role: role, Hash: dashboard.HashPassword(password)}
+		// A generated password is one somebody else has seen: its owner
+		// replaces it at the first sign-in. One piped in is the owner's
+		// own choice, unless -must-change says it is not.
+		must := generated || o.mustChange
+		users[name] = dashboard.User{Name: name, Role: role, Hash: dashboard.HashPassword(password), MustChange: must}
 		if err := dashboard.SaveUsers(o.users, users); err != nil {
 			return err
 		}
@@ -105,6 +113,9 @@ func user(o *options) error {
 		fmt.Printf("%s %s (%s).\n", what, name, role)
 		if generated {
 			fmt.Printf("Password: %s\nIt is shown this once and stored only as a hash. Run the same command again for a new one.\n", password)
+		}
+		if must {
+			fmt.Println("It has to be replaced at the first sign-in: until then the account can do nothing else in the console.")
 		}
 		return nil
 	}

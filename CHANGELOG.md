@@ -4,6 +4,16 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## Unreleased
+
+- **A console password that was given has to be replaced at the first
+  sign-in.** An account made with a generated password - by
+  `fleetreeve user add`, by `fleetreeve setup`, in the console, or by a
+  reset - can do nothing in the console until its owner has chosen a
+  password of their own; the console's server refuses everything else,
+  not only its page. `fleetreeve user add -must-change` asks the same of
+  a password you pipe in. Accounts that exist are not affected.
+
 ## 0.1.6
 
 - **New: exported resources.** A resource with `export:` is not applied on
