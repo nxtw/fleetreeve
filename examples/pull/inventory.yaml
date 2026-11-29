@@ -7,9 +7,9 @@ vars:
 
 groups:
   app:
-    hosts: [node-a, node-b]
+    hosts: [node-a.example.com, node-b.example.com]
     vars: {workers: 4}
 
 hosts:
-  node-b:
+  node-b.example.com:
     vars: {workers: 8}

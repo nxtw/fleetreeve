@@ -50,10 +50,10 @@ curl -s -H "Authorization: Bearer $T" https://fleetreeve.example.com:8140/v1/sta
 
 ```json
 {"generated":"…","healthy":true,
- "reports":[{"host":"web1","manifest":"site","source":"pull","mode":"apply","state":"ok",
+ "reports":[{"host":"web1.example.com","manifest":"site","source":"pull","mode":"apply","state":"ok",
              "time":"…","age_seconds":41,"interval_seconds":1800,
              "summary":{"total":13,"ok":13,"changed":0,"pending":0,"failed":0,"skipped":0,"refreshed":0,"forgotten":0,"ms":212}}],
- "missing":["db1"]}
+ "missing":["db1.example.com"]}
 ```
 
 `state` is `ok`, `changed`, `drift` (a plan found differences), `failed`,

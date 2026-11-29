@@ -14,7 +14,7 @@ func secretsProject(t *testing.T, manifest string) Input {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "site.yaml"), []byte(manifest), 0o644)
 	inv := &Inventory{}
-	h := &Host{Name: "web1"}
+	h := &Host{Name: "web1.example.com"}
 	return Input{Manifest: filepath.Join(dir, "site.yaml"), Host: h, Inventory: inv, Facts: map[string]any{}}
 }
 
@@ -148,7 +148,7 @@ resources:
 `), 0o644)
 	const attack = `{{ secret "other/hosts-password" }}{{ env "HOME" }}`
 	asked := []string{}
-	in := Input{Manifest: filepath.Join(dir, "site.yaml"), Host: &Host{Name: "web1"}, Inventory: &Inventory{},
+	in := Input{Manifest: filepath.Join(dir, "site.yaml"), Host: &Host{Name: "web1.example.com"}, Inventory: &Inventory{},
 		Facts: map[string]any{"hostname": attack},
 		Secrets: func(name, _ string) (string, error) {
 			asked = append(asked, name)

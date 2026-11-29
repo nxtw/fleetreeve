@@ -35,7 +35,7 @@ sign in and how to add a host:
 
 ```sh
 cd /srv/fleetreeve
-fleetreeve enroll web1 -bootstrap-user root
+fleetreeve enroll web1.example.com -bootstrap-user root
 ```
 
 `sudo fleetreeve setup -yes` takes every default without asking - for scripts
@@ -98,7 +98,7 @@ without an inventory, stay yours.
 does know has to introduce it, once:
 
 ```sh
-fleetreeve enroll web3 -bootstrap-user root        # or any login with passwordless sudo
+fleetreeve enroll web3.example.com -bootstrap-user root        # or any login with passwordless sudo
 ```
 
 This logs in as that account with *your* means (your key, agent or
@@ -146,6 +146,15 @@ This brings the machine to the newest release:
 
 It works on any machine with fleetreeve, not only a server: a
 workstation you run `plan` and `apply` from, or a host.
+
+**From a version before 0.3.0:** hosts are called by their full name
+since then (see [Inventory](inventory.md)), and a server does not start
+with an inventory that has short names. `upgrade` therefore looks first:
+when hosts are left that have no full name it installs the new version,
+leaves the server running the one it had, and names the hosts. Rename
+each with `sudo fleetreeve rename-host <name> <full name>` - that works
+against the older server - and run `sudo fleetreeve upgrade` again to
+finish.
 
 | | |
 | --- | --- |

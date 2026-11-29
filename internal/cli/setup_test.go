@@ -65,7 +65,7 @@ func TestAsker(t *testing.T) {
 func TestStarterConfiguration(t *testing.T) {
 	ans := &setupAnswers{Name: "fleetreeve.example.com", Port: 8140, Dir: "/srv/fleetreeve", Identity: "fleetreeve", Console: true, ConPort: 8141}
 	dir := t.TempDir()
-	for name, body := range starter(ans, "fleetreeve", "10.0.0.5") {
+	for name, body := range starter(ans, "fleetreeve.example.com", "10.0.0.5") {
 		p := filepath.Join(dir, name)
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte(body), 0o644)

@@ -65,6 +65,9 @@ Pull mode (optional; nodes fetch their own catalog instead of being pushed to):
                                         systemd service that pulls
   fleetreeve unenroll [host...] [options]    Undo that: stop the service, remove the node's token and
                                         certificate, withdraw it from the server (enroll -remove)
+  fleetreeve rename-host <name> <full name>  Give a host another name: in the inventory, on the host
+                                        and at the server. Hosts are called by their full name
+                                        (web1.example.com); this is how a short one is put right
   fleetreeve pull   -server <url> -token-file <f> [options]
                                         On a node: fetch its catalog, apply, report
   fleetreeve status -reports <dir> [-i <inv>]    Last report of every node (on the server)
@@ -350,7 +353,7 @@ func parse(cmd string, args []string) (*options, error) {
 
 // Main runs the command line and returns the process exit status.
 // unalias rewrites commands that are another command with an option:
-// `unenroll web1` is `enroll -remove web1`. Everything that applies to the
+// `unenroll web1.example.com` is `enroll -remove web1.example.com`. Everything that applies to the
 // real command (its section in .fleetreeve.yaml, run-as) then applies.
 func unalias(args []string) []string {
 	if len(args) > 0 && args[0] == "unenroll" {
@@ -436,6 +439,8 @@ func Main(args []string) int {
 		err = setup(ctx, o)
 	case "upgrade":
 		err = upgrade(ctx, o)
+	case "rename-host":
+		err = renameHost(ctx, o)
 	case "vault":
 		err = vaultCmd(ctx, o)
 	case "secret", "secrets":
@@ -445,7 +450,7 @@ func Main(args []string) int {
 	case "version":
 		fmt.Println("fleetreeve", Version)
 	default:
-		err = fmt.Errorf("unknown command %q%s", cmd, core.Suggest(cmd, []string{"plan", "apply", "validate", "graph", "lookup", "rollback", "facts", "state", "run", "types", "serve", "token", "enroll", "unenroll", "install", "pull", "status", "dashboard", "user", "module", "identity", "setup", "upgrade", "vault", "secret", "version"}))
+		err = fmt.Errorf("unknown command %q%s", cmd, core.Suggest(cmd, []string{"plan", "apply", "validate", "graph", "lookup", "rollback", "facts", "state", "run", "types", "serve", "token", "enroll", "unenroll", "rename-host", "install", "pull", "status", "dashboard", "user", "module", "identity", "setup", "upgrade", "vault", "secret", "version"}))
 	}
 	if err != nil {
 		notef(slog.LevelError, "%v", err)
@@ -531,15 +536,33 @@ func agent(args []string) int {
 
 func (o *options) hosts() (*compile.Inventory, []*compile.Host, error) {
 	inv := compile.Localhost()
+	// While a host is being renamed (rename.go), others in the inventory
+	// may be waiting for their turn: only the hosts worked on must have
+	// their full name then.
+	renaming := os.Getenv(renamingEnv) != ""
 	if o.inventory != "" {
 		var err error
-		if inv, err = compile.LoadInventory(o.inventory); err != nil {
+		load := compile.LoadInventory
+		if renaming {
+			load = compile.LoadInventoryAnyNames
+		}
+		if inv, err = load(o.inventory); err != nil {
 			return nil, nil, err
 		}
 	}
 	hosts, err := inv.Select(o.limit)
 	if err == nil && len(hosts) == 0 {
 		err = fmt.Errorf("no hosts selected")
+	}
+	if err == nil && renaming {
+		if o.limit == "" {
+			return nil, nil, fmt.Errorf("%s is for one host at a time", renamingEnv)
+		}
+		for _, h := range hosts {
+			if err := compile.FullName(h.Name); err != nil {
+				return nil, nil, err
+			}
+		}
 	}
 	if o.noHostKeyCheck {
 		off := false

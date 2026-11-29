@@ -144,7 +144,7 @@ func demoFleet() []demoHost {
 	var out []demoHost
 	add := func(prefix, group, site string, n, resources int) {
 		for i := 1; i <= n; i++ {
-			out = append(out, demoHost{fmt.Sprintf("%s-%s-%02d", prefix, site, i), "site", []string{group, site}, resources})
+			out = append(out, demoHost{fmt.Sprintf("%s-%s-%02d.example.com", prefix, site, i), "site", []string{group, site}, resources})
 		}
 	}
 	for _, site := range []string{"ams", "fra", "nyc"} {

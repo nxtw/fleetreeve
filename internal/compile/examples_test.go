@@ -98,9 +98,9 @@ func TestFleetOnCentOS(t *testing.T) {
 	}
 
 	// The backend list is generated from the inventory's web group.
-	lb := catalog("lb1", centosFacts)
+	lb := catalog("lb1.example.com", centosFacts)
 	cfg := find(t, lb, "file[/etc/haproxy/haproxy.cfg]").Str("content")
-	for _, want := range []string{"server web1 10.0.1.11:8080 check", "server web2 10.0.1.12:9090 check"} {
+	for _, want := range []string{"server web1.example.com 10.0.1.11:8080 check", "server web2.example.com 10.0.1.12:9090 check"} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("haproxy.cfg lacks %q:\n%s", want, cfg)
 		}
@@ -108,8 +108,8 @@ func TestFleetOnCentOS(t *testing.T) {
 	find(t, lb, "exec[selinux boolean haproxy_connect_any]")
 	find(t, lb, "fleetreeve.firewalld.port[80/tcp]")
 
-	// web2 overrides the port; firewall and SELinux follow it.
-	web2 := catalog("web2", centosFacts)
+	// web2.example.com overrides the port; firewall and SELinux follow it.
+	web2 := catalog("web2.example.com", centosFacts)
 	find(t, web2, "fleetreeve.firewalld.port[9090/tcp]")
 	find(t, web2, "exec[selinux http port 9090]")
 	if got := find(t, web2, "file[/etc/nginx/nginx.conf]").Str("content"); !strings.Contains(got, "user nginx;") {
@@ -157,20 +157,20 @@ func TestFleetOnCentOS(t *testing.T) {
 		}
 	}
 	if roots == 0 {
-		t.Error("no web root found in the catalog of web2")
+		t.Error("no web root found in the catalog of web2.example.com")
 	}
 	if got := find(t, web2, "file[/etc/nginx/conf.d/www.conf]").Str("content"); !strings.Contains(got, "listen 9090;") || !strings.Contains(got, "server_name www.example.com;") {
 		t.Errorf("vhost:\n%s", got)
 	}
 
-	db := catalog("db1", centosFacts)
+	db := catalog("db1.example.com", centosFacts)
 	if got := find(t, db, "file[/var/lib/pgsql/data/conf.d/90-fleetreeve.conf]").Str("content"); !strings.Contains(got, "shared_buffers = 2048MB") || !strings.Contains(got, "max_connections = 200") {
 		t.Errorf("postgres config:\n%s", got)
 	}
 	find(t, db, "fleetreeve.firewalld.port[5432/tcp]")
 
 	// On Debian the Red Hat roles are left out and names switch.
-	deb := catalog("web1", linuxFacts)
+	deb := catalog("web1.example.com", linuxFacts)
 	if has(deb, "package[firewalld]") || has(deb, "package[policycoreutils-python-utils]") {
 		t.Error("Red Hat roles included on Debian")
 	}

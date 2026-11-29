@@ -138,23 +138,23 @@ func TestAccountManagement(t *testing.T) {
 	// Running: operators may ask for runs; commands are for admins, and
 	// only on a console that was given the exec token.
 	src := d.Source.(*fakeServer)
-	if code, _ = do(olive, "POST", "/api/run", `{"hosts":["web1"],"kind":"apply"}`, true); code != 202 {
+	if code, _ = do(olive, "POST", "/api/run", `{"hosts":["web1.example.com"],"kind":"apply"}`, true); code != 202 {
 		t.Errorf("an operator asks for a run: %d", code)
 	}
-	if code, out = do(olive, "POST", "/api/run", `{"hosts":["web1"],"kind":"command","command":"id"}`, true); code != 403 {
+	if code, out = do(olive, "POST", "/api/run", `{"hosts":["web1.example.com"],"kind":"command","command":"id"}`, true); code != 403 {
 		t.Errorf("an operator ran a command: %d %v", code, out)
 	}
-	if code, _ = do(admin, "POST", "/api/run", `{"hosts":["web1"],"kind":"command","command":"id"}`, true); code != 403 {
+	if code, _ = do(admin, "POST", "/api/run", `{"hosts":["web1.example.com"],"kind":"command","command":"id"}`, true); code != 403 {
 		t.Errorf("a command on a console without the exec token: %d", code)
 	}
 	src.exec = true
 	sent := len(src.sent)
-	code, out = do(admin, "POST", "/api/run", `{"hosts":["web1","ghost"],"kind":"command","command":"id"}`, true)
-	if code != 202 || len(out["queued"].([]any)) != 1 || out["failed"].(map[string]any)["ghost"] == nil || len(src.sent) != sent+1 ||
-		!strings.HasPrefix(src.sent[sent], "EXEC /v1/hosts/web1/actions") || !strings.Contains(src.sent[sent], `"requested_by":"root1 (console)"`) {
+	code, out = do(admin, "POST", "/api/run", `{"hosts":["web1.example.com","ghost.example.com"],"kind":"command","command":"id"}`, true)
+	if code != 202 || len(out["queued"].([]any)) != 1 || out["failed"].(map[string]any)["ghost.example.com"] == nil || len(src.sent) != sent+1 ||
+		!strings.HasPrefix(src.sent[sent], "EXEC /v1/hosts/web1.example.com/actions") || !strings.Contains(src.sent[sent], `"requested_by":"root1 (console)"`) {
 		t.Errorf("an admin's command: %d %v %v", code, out, src.sent[sent:])
 	}
-	if code, _ = do(admin, "POST", "/api/run", `{"hosts":["web1"],"kind":"command","command":"id"}`, false); code != 403 {
+	if code, _ = do(admin, "POST", "/api/run", `{"hosts":["web1.example.com"],"kind":"command","command":"id"}`, false); code != 403 {
 		t.Errorf("a command without the console header: %d", code)
 	}
 	// What commands said is for admins; operators see that they ran.

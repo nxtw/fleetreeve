@@ -85,15 +85,15 @@ checked and inspected anywhere with the saved facts of a CentOS host
 ```sh
 cd examples/fleet
 fleetreeve validate -i inventory.yaml -facts centos9.facts.json site.yaml     # compiles every host's catalog
-fleetreeve lookup   -i inventory.yaml -facts centos9.facts.json -l web2 site.yaml http_port open_ports
-fleetreeve graph    -i inventory.yaml -facts centos9.facts.json -l web1 site.yaml | dot -Tsvg > web1.svg
+fleetreeve lookup   -i inventory.yaml -facts centos9.facts.json -l web2.example.com site.yaml http_port open_ports
+fleetreeve graph    -i inventory.yaml -facts centos9.facts.json -l web1.example.com site.yaml | dot -Tsvg > web1.svg
 ```
 
 Code and data are separate here. The roles hold no values and no
 per-OS conditionals; `data/` holds every value, and `fleetreeve lookup` shows
 which file a host's value comes from. Things to try: change `http_port` in
-`data/hosts/web2.yaml` and look up `open_ports` for web2 and the
-`haproxy.cfg` planned for lb1; add a key to `sysctl` in a group file and
+`data/hosts/web2.example.com.yaml` and look up `open_ports` for web2.example.com and the
+`haproxy.cfg` planned for lb1.example.com; add a key to `sysctl` in a group file and
 see it merged with the common ones.
 
 To try all of it on one throwaway CentOS/RHEL 9 VM, edit the address and
@@ -118,8 +118,8 @@ Point `inventory.yaml` at real machines and it becomes
   of a guarded command. `fleetreeve module list` and `fleetreeve types` show them.
 - `roles/selinux.yaml` and the firewalld module: data-driven. Each group
   contributes its `open_ports`, `selinux_http_ports` and `selinux_booleans`
-  in `data/groups/`, merged per host; `web2`, which overrides `http_port`
-  in `data/hosts/web2.yaml`, gets a matching firewall rule and port label
+  in `data/groups/`, merged per host; `web2.example.com`, which overrides `http_port`
+  in `data/hosts/web2.example.com.yaml`, gets a matching firewall rule and port label
   without being mentioned anywhere else. Both roles are
   skipped on non-Red Hat hosts (and the SELinux one where SELinux is
   disabled) via `.facts.os.family` and `.facts.selinux`.

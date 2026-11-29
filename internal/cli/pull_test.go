@@ -66,7 +66,7 @@ func TestPullMode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("inventory.yaml", "vars: {root: "+dir+"/node}\ngroups:\n  web: {hosts: [web1], vars: {role: web}}\nhosts:\n  db1: {}\n")
+	write("inventory.yaml", "vars: {root: "+dir+"/node}\ngroups:\n  web: {hosts: [web1.example.com], vars: {role: web}}\nhosts:\n  db1.example.com: {}\n")
 	manifest := func(extra string) {
 		write("site.yaml", "resources:\n  - file: '{{ .root }}'\n    ensure: directory\n  - file: '{{ .root }}/role'\n    content: \"{{ .role }} {{ .host.name }} {{ .facts.kernel.name }}\\n\"\n"+extra)
 	}
@@ -119,11 +119,11 @@ func TestPullMode(t *testing.T) {
 	read := func(name string) string { b, _ := os.ReadFile(filepath.Join(dir, "node", name)); return string(b) }
 	pull := func(wantExit int, extra ...string) string {
 		t.Helper()
-		return fleetreeve(wantExit, append([]string{"pull", "-server", "https://" + addr, "-ca", cert, "-host", "web1", "-token-file", "token"}, extra...)...)
+		return fleetreeve(wantExit, append([]string{"pull", "-server", "https://" + addr, "-ca", cert, "-host", "web1.example.com", "-token-file", "token"}, extra...)...)
 	}
 
-	write("token", fleetreeve(0, "token", "-secret-file", "secret", "web1"))
-	write("token-db1", fleetreeve(0, "token", "-secret-file", "secret", "db1"))
+	write("token", fleetreeve(0, "token", "-secret-file", "secret", "web1.example.com"))
+	write("token-db1", fleetreeve(0, "token", "-secret-file", "secret", "db1.example.com"))
 
 	// Dry run first: reports drift, changes nothing.
 	if out := pull(2, "-plan"); read("role") != "" {
@@ -133,7 +133,7 @@ func TestPullMode(t *testing.T) {
 	// and its inventory data.
 	pull(0)
 	kernel, _ := exec.Command("uname", "-s").Output()
-	if want := "web web1 " + strings.ToLower(strings.TrimSpace(string(kernel))) + "\n"; read("role") != want {
+	if want := "web web1.example.com " + strings.ToLower(strings.TrimSpace(string(kernel))) + "\n"; read("role") != want {
 		t.Errorf("role: %q, want %q", read("role"), want)
 	}
 	if out := pull(0); !strings.Contains(out, "in sync") {
@@ -145,8 +145,8 @@ func TestPullMode(t *testing.T) {
 	if out := pull(1, "-token-file", "token-db1"); !strings.Contains(out, "401") {
 		t.Errorf("wrong token:\n%s", out)
 	}
-	write("token-x", fleetreeve(0, "token", "-secret-file", "secret", "intruder"))
-	if out := pull(1, "-host", "intruder", "-token-file", "token-x"); !strings.Contains(out, "not in the inventory") {
+	write("token-x", fleetreeve(0, "token", "-secret-file", "secret", "intruder.example.com"))
+	if out := pull(1, "-host", "intruder.example.com", "-token-file", "token-x"); !strings.Contains(out, "not in the inventory") {
 		t.Errorf("unknown host:\n%s", out)
 	}
 	if out := fleetreeve(1, "pull", "-server", "http://example.com", "-token-file", "token"); !strings.Contains(out, "plain http") {
@@ -169,12 +169,12 @@ func TestPullMode(t *testing.T) {
 	manifest("")
 
 	// Reports: diffs stay on the node; status reads the collected reports.
-	rep, _ := os.ReadFile(filepath.Join(dir, "reports", "site@web1.json"))
-	if !strings.Contains(string(rep), `"host": "web1"`) || strings.Contains(string(rep), `"diff"`) {
+	rep, _ := os.ReadFile(filepath.Join(dir, "reports", "site@web1.example.com.json"))
+	if !strings.Contains(string(rep), `"host": "web1.example.com"`) || strings.Contains(string(rep), `"diff"`) {
 		t.Errorf("report:\n%s", rep)
 	}
 	out := fleetreeve(0, "status", "-reports", "reports", "-i", "inventory.yaml")
-	if !strings.Contains(out, "web1") || !strings.Contains(out, "never reported") {
+	if !strings.Contains(out, "web1.example.com") || !strings.Contains(out, "never reported") {
 		t.Errorf("status:\n%s", out)
 	}
 
@@ -184,7 +184,7 @@ func TestPullMode(t *testing.T) {
 	events := jsonLines(t, pull(0, "-log-format", "json"))
 	last := events[len(events)-1]
 	if len(events) != 2 || events[0]["msg"] != "resource" || events[0]["status"] != "changed" || events[0]["drifted"] != true ||
-		last["msg"] != "run finished" || last["host"] != "web1" || last["changed"] != float64(1) || last["level"] != "INFO" {
+		last["msg"] != "run finished" || last["host"] != "web1.example.com" || last["changed"] != float64(1) || last["level"] != "INFO" {
 		t.Errorf("json run log: %v", events)
 	}
 	if fail := jsonLines(t, pull(1, "-log-format", "json", "-token-file", "token-db1")); len(fail) != 1 || fail[0]["level"] != "ERROR" {
@@ -202,13 +202,13 @@ func TestPullMode(t *testing.T) {
 
 	// A push run (fleetreeve apply from a controller) can report to the same
 	// server. It is kept next to the node's own pull report, not over it.
-	os.WriteFile(filepath.Join(dir, "local.yaml"), []byte("hosts:\n  web1: {connection: local}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "local.yaml"), []byte("hosts:\n  web1.example.com: {connection: local}\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "push.yaml"), []byte("name: pushed\nresources:\n  - file: "+dir+"/node/pushed\n    content: secret-content\n"), 0o644)
 	out = fleetreeve(0, "apply", "-i", "local.yaml", "push.yaml", "-report-to", "https://"+addr, "-ca", cert, "-secret-file", "secret")
 	if !strings.Contains(out, "Reported 1 host(s)") {
 		t.Errorf("push report:\n%s", out)
 	}
-	pushed, _ := os.ReadFile(filepath.Join(dir, "reports", "pushed@web1.json"))
+	pushed, _ := os.ReadFile(filepath.Join(dir, "reports", "pushed@web1.example.com.json"))
 	if !strings.Contains(string(pushed), `"source": "push"`) || !strings.Contains(string(pushed), `"changed": 1`) || strings.Contains(string(pushed), "secret-content") {
 		t.Errorf("stored push report:\n%s", pushed)
 	}
@@ -235,13 +235,13 @@ func TestPullMode(t *testing.T) {
 	// An enrolled node reports push runs by itself: the controller is
 	// given neither the server nor its secret, only the node has its own
 	// settings and token.
-	write("pull.conf", "# node settings\nFLEETREEVE_SERVER=\"https://"+addr+"\"\nFLEETREEVE_HOST=\"web1\"\nFLEETREEVE_TOKEN_FILE="+filepath.Join(dir, "token")+"\nFLEETREEVE_CA="+cert+"\n")
+	write("pull.conf", "# node settings\nFLEETREEVE_SERVER=\"https://"+addr+"\"\nFLEETREEVE_HOST=\"web1.example.com\"\nFLEETREEVE_TOKEN_FILE="+filepath.Join(dir, "token")+"\nFLEETREEVE_CA="+cert+"\n")
 	os.Setenv("FLEETREEVE_NODE_CONF", filepath.Join(dir, "pull.conf"))
 	os.WriteFile(filepath.Join(dir, "own.yaml"), []byte("name: own\nresources:\n  - file: "+dir+"/node/own\n    content: secret-content\n"), 0o644)
 	if out = fleetreeve(0, "apply", "-i", "local.yaml", "own.yaml"); !strings.Contains(out, "Reported by 1 host(s) to https://"+addr) {
 		t.Errorf("a node reporting its own push run:\n%s", out)
 	}
-	own, _ := os.ReadFile(filepath.Join(dir, "reports", "own@web1.json"))
+	own, _ := os.ReadFile(filepath.Join(dir, "reports", "own@web1.example.com.json"))
 	if !strings.Contains(string(own), `"source": "push"`) || !strings.Contains(string(own), `"mode": "apply"`) || !strings.Contains(string(own), `"changed": 1`) || strings.Contains(string(own), "secret-content") {
 		t.Errorf("stored report of the node's own push run:\n%s", own)
 	}
@@ -249,20 +249,20 @@ func TestPullMode(t *testing.T) {
 	// with -report-to the controller reports, not the node as well.
 	os.WriteFile(filepath.Join(dir, "own.yaml"), []byte("name: own\nresources:\n  - file: "+dir+"/node/own\n    content: changed\n"), 0o644)
 	fleetreeve(2, "plan", "-i", "local.yaml", "own.yaml")
-	if own, _ = os.ReadFile(filepath.Join(dir, "reports", "own@web1.json")); !strings.Contains(string(own), `"mode": "plan"`) {
+	if own, _ = os.ReadFile(filepath.Join(dir, "reports", "own@web1.example.com.json")); !strings.Contains(string(own), `"mode": "plan"`) {
 		t.Errorf("stored report of a dry run:\n%s", own)
 	}
 	if out = fleetreeve(0, "apply", "-i", "local.yaml", "own.yaml", "-no-report"); strings.Contains(out, "Reported") {
 		t.Errorf("-no-report:\n%s", out)
 	}
-	if own, _ = os.ReadFile(filepath.Join(dir, "reports", "own@web1.json")); !strings.Contains(string(own), `"mode": "plan"`) {
+	if own, _ = os.ReadFile(filepath.Join(dir, "reports", "own@web1.example.com.json")); !strings.Contains(string(own), `"mode": "plan"`) {
 		t.Error("-no-report still reported")
 	}
 	if out = fleetreeve(0, "apply", "-i", "local.yaml", "own.yaml", "-report-to", "https://"+addr, "-ca", cert, "-secret-file", "secret"); !strings.Contains(out, "Reported 1 host(s)") || strings.Contains(out, "Reported by") {
 		t.Errorf("-report-to on an enrolled node:\n%s", out)
 	}
 	// A server that cannot be reached is a warning, not a failed run.
-	write("pull.conf", "FLEETREEVE_SERVER=\"https://127.0.0.1:1\"\nFLEETREEVE_HOST=\"web1\"\nFLEETREEVE_TOKEN_FILE="+filepath.Join(dir, "token")+"\n")
+	write("pull.conf", "FLEETREEVE_SERVER=\"https://127.0.0.1:1\"\nFLEETREEVE_HOST=\"web1.example.com\"\nFLEETREEVE_TOKEN_FILE="+filepath.Join(dir, "token")+"\n")
 	if out = fleetreeve(0, "apply", "-i", "local.yaml", "own.yaml"); !strings.Contains(out, "could not report this run") {
 		t.Errorf("unreachable server:\n%s", out)
 	}
@@ -270,7 +270,7 @@ func TestPullMode(t *testing.T) {
 
 	// A host the server does not know is refused, and says so, without
 	// failing the run itself.
-	os.WriteFile(filepath.Join(dir, "other.yaml"), []byte("hosts:\n  stranger: {connection: local}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "other.yaml"), []byte("hosts:\n  stranger.example.com: {connection: local}\n"), 0o644)
 	if out = fleetreeve(0, "apply", "-i", "other.yaml", "push.yaml", "-report-to", "https://"+addr, "-ca", cert, "-secret-file", "secret"); !strings.Contains(out, "not in the inventory") {
 		t.Errorf("push report for unknown host:\n%s", out)
 	}
@@ -288,7 +288,7 @@ func TestPullMode(t *testing.T) {
 	api := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
 	queue := func(kind string) int {
 		operator := strings.TrimSpace(fleetreeve(0, "token", "-secret-file", "secret", "-api", "operator"))
-		req, _ := http.NewRequest("POST", "https://"+addr+"/v1/hosts/web1/actions",
+		req, _ := http.NewRequest("POST", "https://"+addr+"/v1/hosts/web1.example.com/actions",
 			strings.NewReader(`{"manifest":"site","kind":"`+kind+`","resource":"file[`+dir+`/node/app.conf]","requested_by":"test"}`))
 		req.Header.Set("Authorization", "Bearer "+operator)
 		resp, err := api.Do(req)
@@ -308,7 +308,7 @@ func TestPullMode(t *testing.T) {
 	if read("app.conf") != "v1" || !strings.Contains(out, "held") || !strings.Contains(out, "rollback of file[") {
 		t.Errorf("rollback through the server: content %q\n%s", read("app.conf"), out)
 	}
-	stored, _ := os.ReadFile(filepath.Join(dir, "reports", "site@web1.json"))
+	stored, _ := os.ReadFile(filepath.Join(dir, "reports", "site@web1.example.com.json"))
 	if !strings.Contains(string(stored), `"status": "restored"`) || !strings.Contains(string(stored), `"requested_by": "test"`) || !strings.Contains(string(stored), `"restorable"`) {
 		t.Errorf("report lacks the action:\n%s", stored)
 	}
@@ -326,7 +326,7 @@ func TestPullMode(t *testing.T) {
 	// its scheduled runs.
 	post := func(tokenRole, body string) int {
 		tok := strings.TrimSpace(fleetreeve(0, "token", "-secret-file", "secret", "-api", tokenRole))
-		req, _ := http.NewRequest("POST", "https://"+addr+"/v1/hosts/web1/actions", strings.NewReader(body))
+		req, _ := http.NewRequest("POST", "https://"+addr+"/v1/hosts/web1.example.com/actions", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+tok)
 		resp, err := api.Do(req)
 		if err != nil {
@@ -335,7 +335,7 @@ func TestPullMode(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	svc := exec.Command(bin, "pull", "-server", "https://"+addr, "-ca", cert, "-host", "web1", "-token-file", "token", "-every", "1h", "-poll", "5s", "-log-format", "json")
+	svc := exec.Command(bin, "pull", "-server", "https://"+addr, "-ca", cert, "-host", "web1.example.com", "-token-file", "token", "-every", "1h", "-poll", "5s", "-log-format", "json")
 	svc.Dir = dir
 	svc.Env = append(os.Environ(), "FLEETREEVE_CONFIG=none", "FLEETREEVE_STATE_DIR="+dir+"/state")
 	var svcLog logBuffer
@@ -361,7 +361,7 @@ func TestPullMode(t *testing.T) {
 		t.Fatalf("the node did not act on the requests within 20s (next scheduled run: in 1h)\n%s", svcLog.String())
 	}
 	time.Sleep(500 * time.Millisecond)
-	results, _ := os.ReadFile(filepath.Join(dir, "actions", "web1.results.json"))
+	results, _ := os.ReadFile(filepath.Join(dir, "actions", "web1.example.com.results.json"))
 	for _, want := range []string{`"kind": "command"`, `"output": "out\n"`, `"exit": 4`, `"kind": "apply"`, `"status": "done"`, `"requested_by": "op"`} {
 		if !strings.Contains(string(results), want) {
 			t.Errorf("stored results lack %s:\n%s", want, results)

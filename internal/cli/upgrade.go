@@ -643,6 +643,19 @@ func upgradeFinish(ctx context.Context, o *options) error {
 		return nil
 	}
 	server := serverHere()
+	// The server knows hosts by their full name only and will not start
+	// with an inventory that has others. Better it keeps running as it is
+	// than that it stops: say which hosts, and how they are renamed.
+	if dir := configDir(); dir != "" && (server == "container" || server == "service") {
+		if short := shortNamesOf(filepath.Join(dir, "inventory.yaml"), setupData+"/hosts"); len(short) > 0 {
+			fmt.Printf("\n  ! From this version on, hosts are called by their full name (web1.example.com). These are not:\n      %s\n    The server here was left running the version it had. Rename each host, in %s:\n", strings.Join(short, ", "), dir)
+			for _, s := range short {
+				fmt.Printf("      sudo fleetreeve rename-host %s <its full name>\n", s)
+			}
+			fmt.Printf("    and then finish with: sudo fleetreeve upgrade\n")
+			return fmt.Errorf("the server was not upgraded: %d host(s) have no full name yet", len(short))
+		}
+	}
 	switch server {
 	case "container":
 		image, err := buildImage(ctx, selfPath())

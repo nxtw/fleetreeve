@@ -19,7 +19,7 @@ import (
 // asks for it, and what then holds the secret is not shown.
 func TestSecrets(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "inv.yaml"), []byte("hosts:\n  web1: {}\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "inv.yaml"), []byte("hosts:\n  web1.example.com: {}\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "site.yaml"), []byte(`name: site
 vars:
   db_password: '{{ secret "shop/db-password" }}'
@@ -124,8 +124,8 @@ resources:
 	// A catalog that asks for the secret gets it, and the file that holds
 	// it is marked, though the manifest did not say so.
 	catalog := func() (int, string) {
-		req, _ := http.NewRequest("POST", ts.URL+"/v1/catalog", strings.NewReader(`{"host":"web1","facts":{}}`))
-		req.Header.Set("Authorization", "Bearer "+Token(secret, "web1"))
+		req, _ := http.NewRequest("POST", ts.URL+"/v1/catalog", strings.NewReader(`{"host":"web1.example.com","facts":{}}`))
+		req.Header.Set("Authorization", "Bearer "+Token(secret, "web1.example.com"))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

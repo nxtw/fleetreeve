@@ -93,7 +93,7 @@ func enroll(ctx context.Context, o *options) (int, error) {
 	if o.inventory == "" {
 		return 1, fmt.Errorf("enroll needs an inventory (-i) of hosts reachable over SSH")
 	}
-	// Hosts may simply be named: `fleetreeve enroll web1 web2`.
+	// Hosts may simply be named: `fleetreeve enroll web1.example.com web2.example.com`.
 	if len(o.args) > 0 {
 		if o.limit != "" {
 			return 1, fmt.Errorf("name the hosts either as arguments or with -l, not both")
@@ -225,7 +225,15 @@ func install(ctx context.Context, o *options) (int, error) {
 	f := facts.Collect()
 	host := o.host
 	if host == "" {
-		host = fmt.Sprint(f["hostname"])
+		host = fmt.Sprint(f["fqdn"])
+	}
+	if !o.remove {
+		if err := compile.FullName(host); err != nil {
+			if o.host == "" {
+				return 1, fmt.Errorf("this machine does not know its full name (it says %q): give the name the server knows it by with -host <name.domain>", host)
+			}
+			return 1, fmt.Errorf("-host: %v", err)
+		}
 	}
 	cat := unenrollCatalog(isPackaged(f))
 	if !o.remove {
@@ -260,7 +268,7 @@ func install(ctx context.Context, o *options) (int, error) {
 		if tok == "" {
 			return 1, fmt.Errorf("install needs -join <token>, -token-file <file> or $FLEETREEVE_TOKEN")
 		}
-		spec := enrollSpec{Server: o.server, Host: host, Token: tok, Every: o.every, Insecure: o.insecure, Packaged: isPackaged(f)}
+		spec := enrollSpec{Server: o.server, Host: host, Token: tok, Every: o.every, Insecure: o.insecure, Packaged: isPackaged(f), NewCert: o.newCert}
 		if spec.Every == 0 {
 			spec.Every = 30 * time.Minute
 		}

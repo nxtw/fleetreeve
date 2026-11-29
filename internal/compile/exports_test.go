@@ -11,12 +11,12 @@ import (
 
 const exportInventory = `
 groups:
-  web: {hosts: [web1, web2]}
-  lb: {hosts: [lb1]}
+  web: {hosts: [web1.example.com, web2.example.com]}
+  lb: {hosts: [lb1.example.com]}
 hosts:
-  web1: {address: 10.0.0.11}
-  web2: {address: 10.0.0.12}
-  lb1: {address: 10.0.0.1}
+  web1.example.com: {address: 10.0.0.11}
+  web2.example.com: {address: 10.0.0.12}
+  lb1.example.com: {address: 10.0.0.1}
 `
 
 // compileWith compiles one host, with what other hosts exported.
@@ -72,7 +72,7 @@ resources:
     when: host.groups has "lb"
 `})
 	var all []Exported
-	for _, web := range []string{"web1", "web2"} {
+	for _, web := range []string{"web1.example.com", "web2.example.com"} {
 		cat, exports, err := compileWith(t, dir, web, nil, false)
 		if err != nil {
 			t.Fatal(err)
@@ -86,19 +86,19 @@ resources:
 		}
 		all = append(all, exports...)
 	}
-	cat, exports, err := compileWith(t, dir, "lb1", all, false)
+	cat, exports, err := compileWith(t, dir, "lb1.example.com", all, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(exports) != 0 {
 		t.Errorf("the load balancer exports %v", exports)
 	}
-	for _, web := range []string{"web1", "web2"} {
+	for _, web := range []string{"web1.example.com", "web2.example.com"} {
 		line := has(cat, "line[backend "+web+"]")
 		if line == nil {
 			t.Fatalf("the load balancer lacks the backend of %s; it has %v", web, cat.Resources)
 		}
-		addr := map[string]string{"web1": "10.0.0.11", "web2": "10.0.0.12"}[web]
+		addr := map[string]string{"web1.example.com": "10.0.0.11", "web2.example.com": "10.0.0.12"}[web]
 		if line.Str("line") != "server "+web+" "+addr+":8080 check" || line.Str("path") != "/etc/haproxy/backends.list" {
 			t.Errorf("the backend of %s arrived as %v", web, line.Attrs)
 		}
@@ -142,7 +142,7 @@ resources:
 		t.Helper()
 		writeInto(t, dir, "site.yaml", strings.Replace(string(site), "{{WHERE}}", where, 1))
 		var all []Exported
-		for _, h := range []string{"web1", "web2", "lb1"} {
+		for _, h := range []string{"web1.example.com", "web2.example.com", "lb1.example.com"} {
 			_, exports, err := compileWith(t, dir, h, nil, false)
 			if err != nil {
 				t.Fatal(err)
@@ -150,7 +150,7 @@ resources:
 			all = append(all, exports...)
 		}
 		out := map[string]*core.Catalog{}
-		for _, h := range []string{"web1", "web2", "lb1"} {
+		for _, h := range []string{"web1.example.com", "web2.example.com", "lb1.example.com"} {
 			cat, _, err := compileWith(t, dir, h, all, false)
 			if err != nil {
 				t.Fatalf("%s: %v", h, err)
@@ -162,19 +162,19 @@ resources:
 	// Everyone's, a host's own included; only the tag asked for.
 	cats := compileAll(`"true"`)
 	for h, cat := range cats {
-		if len(cat.Resources) != 3 || has(cat, "file[/etc/hosts.d/"+h+"]") == nil || has(cat, "file[/etc/other/web1]") != nil {
+		if len(cat.Resources) != 3 || has(cat, "file[/etc/hosts.d/"+h+"]") == nil || has(cat, "file[/etc/other/web1.example.com]") != nil {
 			t.Errorf("%s collected %v", h, cat.Resources)
 		}
 	}
 	// Not its own.
 	cats = compileAll(`exporter.name != host.name`)
-	if cat := cats["web1"]; len(cat.Resources) != 2 || has(cat, "file[/etc/hosts.d/web1]") != nil {
-		t.Errorf("web1 collected %v", cat.Resources)
+	if cat := cats["web1.example.com"]; len(cat.Resources) != 2 || has(cat, "file[/etc/hosts.d/web1.example.com]") != nil {
+		t.Errorf("web1.example.com collected %v", cat.Resources)
 	}
 	// Only what hosts of a group exported.
 	cats = compileAll(`exporter.groups has "web"`)
-	if cat := cats["lb1"]; len(cat.Resources) != 2 || has(cat, "file[/etc/hosts.d/lb1]") != nil {
-		t.Errorf("lb1 collected %v", cat.Resources)
+	if cat := cats["lb1.example.com"]; len(cat.Resources) != 2 || has(cat, "file[/etc/hosts.d/lb1.example.com]") != nil {
+		t.Errorf("lb1.example.com collected %v", cat.Resources)
 	}
 }
 
@@ -190,9 +190,9 @@ resources:
     content: "now"
     export: true
 `})
-	stale := []Exported{{Host: "web1", Type: "file", Title: "/etc/self", Attrs: map[string]any{"content": "before"}, Origin: "old"},
-		{Host: "web1", Type: "file", Title: "/etc/gone", Attrs: map[string]any{"content": "x"}, Origin: "old"}}
-	cat, _, err := compileWith(t, dir, "web1", stale, false)
+	stale := []Exported{{Host: "web1.example.com", Type: "file", Title: "/etc/self", Attrs: map[string]any{"content": "before"}, Origin: "old"},
+		{Host: "web1.example.com", Type: "file", Title: "/etc/gone", Attrs: map[string]any{"content": "x"}, Origin: "old"}}
+	cat, _, err := compileWith(t, dir, "web1.example.com", stale, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,28 +221,28 @@ resources:
 `)
 	writeInto(t, dir, "inventory.yaml", exportInventory)
 	writeInto(t, dir, "literal.txt", "state: {{ states('sensor.x') }}\n")
-	_, exports, err := compileWith(t, dir, "web1", nil, false)
+	_, exports, err := compileWith(t, dir, "web1.example.com", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// As a store keeps them: through JSON, where 8080 becomes 8080.0.
 	store := t.TempDir()
-	if err := SaveExports(store, "web1", exports); err != nil {
+	if err := SaveExports(store, "web1.example.com", exports); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := LoadExports(store, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cat, _, err := compileWith(t, dir, "lb1", loaded, false)
+	cat, _, err := compileWith(t, dir, "lb1.example.com", loaded, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	unit := has(cat, "file[/etc/app/from-web1/unit]")
-	if unit == nil || !strings.Contains(unit.Str("content"), "name=from-web1 port=8080 ") {
+	unit := has(cat, "file[/etc/app/from-web1.example.com/unit]")
+	if unit == nil || !strings.Contains(unit.Str("content"), "name=from-web1.example.com port=8080 ") {
 		t.Fatalf("the instance did not become its resources: %v", cat.Resources)
 	}
-	if f := has(cat, "file[/etc/tmpl/web1]"); f == nil || f.Str("content") != "state: {{ states('sensor.x') }}\n" {
+	if f := has(cat, "file[/etc/tmpl/web1.example.com]"); f == nil || f.Str("content") != "state: {{ states('sensor.x') }}\n" {
 		t.Errorf("text with braces arrived as %+v", f)
 	}
 }
@@ -263,28 +263,28 @@ func TestExportMistakes(t *testing.T) {
 		"a tag of two words":                  {resources: "  - file: /a\n    content: a\n    export: two words\n", want: "a tag is one word"},
 		"an attribute the type does not have": {resources: "  - file: /a\n    contents: a\n    export: true\n", want: "contents"},
 		"the same title from two hosts": {resources: "  - collect: file\n",
-			others: []Exported{{Host: "web1", Type: "file", Title: "/same", Attrs: map[string]any{"content": "1"}, Origin: "a"}, {Host: "web2", Type: "file", Title: "/same", Attrs: map[string]any{"content": "2"}, Origin: "b"}},
-			want:   "exported by both web1 and web2"},
-		"collected and declared":   {resources: "  - file: /same\n    content: mine\n  - collect: file\n", others: []Exported{{Host: "web1", Type: "file", Title: "/same", Attrs: map[string]any{"content": "1"}, Origin: "a"}}, want: "duplicate resource file[/same]"},
+			others: []Exported{{Host: "web1.example.com", Type: "file", Title: "/same", Attrs: map[string]any{"content": "1"}, Origin: "a"}, {Host: "web2.example.com", Type: "file", Title: "/same", Attrs: map[string]any{"content": "2"}, Origin: "b"}},
+			want:   "exported by both web1.example.com and web2.example.com"},
+		"collected and declared":   {resources: "  - file: /same\n    content: mine\n  - collect: file\n", others: []Exported{{Host: "web1.example.com", Type: "file", Title: "/same", Attrs: map[string]any{"content": "1"}, Origin: "a"}}, want: "duplicate resource file[/same]"},
 		"a type that is not there": {resources: "  - collect: nosuchtype\n", want: `unknown resource type "nosuchtype"`},
 		"an unknown key":           {resources: "  - collect: file\n    tags: x\n", want: `unknown key "tags"`},
 		"each on a collect":        {resources: "  - collect: file\n    each: [1]\n", want: "each is not for collect"},
 		"a where that is no condition": {resources: "  - collect: file\n    where: exporter.name = host.name\n",
-			others: []Exported{{Host: "web1", Type: "file", Title: "/x", Attrs: map[string]any{"content": "1"}, Origin: "a"}}, want: "write == to compare"},
+			others: []Exported{{Host: "web1.example.com", Type: "file", Title: "/x", Attrs: map[string]any{"content": "1"}, Origin: "a"}}, want: "write == to compare"},
 		"exporting with nowhere to keep it":  {resources: "  - file: /a\n    content: a\n    export: true\n", noStore: true, want: "need a place where they are kept"},
 		"collecting with nowhere to keep it": {resources: "  - collect: file\n", noStore: true, want: "need a place where they are kept"},
 	} {
-		_, _, err := compileWith(t, site(c.resources), "lb1", c.others, c.noStore)
+		_, _, err := compileWith(t, site(c.resources), "lb1.example.com", c.others, c.noStore)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: error %v, want one saying %q", name, err, c.want)
 		}
 	}
 	// A manifest that neither exports nor collects needs no place for it.
-	if _, _, err := compileWith(t, site("  - file: /a\n    content: a\n"), "lb1", nil, true); err != nil {
+	if _, _, err := compileWith(t, site("  - file: /a\n    content: a\n"), "lb1.example.com", nil, true); err != nil {
 		t.Errorf("an ordinary manifest without a store: %v", err)
 	}
 	// export: false is an ordinary resource.
-	cat, exports, err := compileWith(t, site("  - file: /a\n    content: a\n    export: false\n"), "lb1", nil, true)
+	cat, exports, err := compileWith(t, site("  - file: /a\n    content: a\n    export: false\n"), "lb1.example.com", nil, true)
 	if err != nil || len(exports) != 0 || has(cat, "file[/a]") == nil {
 		t.Errorf("export: false: %v, %v, %v", cat, exports, err)
 	}
@@ -292,40 +292,40 @@ func TestExportMistakes(t *testing.T) {
 
 func TestExportStore(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "exports")
-	one := []Exported{{Host: "web1", Tag: "t", Type: "file", Title: "/a", Attrs: map[string]any{"content": "x", "mode": "0644"}, Origin: "site.yaml:3"}}
+	one := []Exported{{Host: "web1.example.com", Tag: "t", Type: "file", Title: "/a", Attrs: map[string]any{"content": "x", "mode": "0644"}, Origin: "site.yaml:3"}}
 	// A directory that is not there yet holds nothing, and is made on demand.
 	if got, err := LoadExports(dir, nil); err != nil || got != nil {
 		t.Fatalf("an absent store: %v, %v", got, err)
 	}
-	if err := SaveExports(dir, "web1", one); err != nil {
+	if err := SaveExports(dir, "web1.example.com", one); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveExports(dir, "gone1", []Exported{{Host: "gone1", Type: "file", Title: "/g", Origin: "o"}}); err != nil {
+	if err := SaveExports(dir, "gone1.example.com", []Exported{{Host: "gone1.example.com", Type: "file", Title: "/g", Origin: "o"}}); err != nil {
 		t.Fatal(err)
 	}
 	// For the owner only: exported resources may hold secrets.
 	if st, _ := os.Stat(dir); st.Mode().Perm() != 0o700 {
 		t.Errorf("the store has mode %v", st.Mode().Perm())
 	}
-	if st, _ := os.Stat(filepath.Join(dir, "web1.json")); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(filepath.Join(dir, "web1.example.com.json")); st.Mode().Perm() != 0o600 {
 		t.Errorf("a host's file has mode %v", st.Mode().Perm())
 	}
 	// A host that is no host any more takes its exports with it.
-	got, err := LoadExports(dir, func(h string) bool { return h != "gone1" })
-	if err != nil || len(got) != 1 || got[0].Host != "web1" || got[0].Title != "/a" || got[0].Tag != "t" {
+	got, err := LoadExports(dir, func(h string) bool { return h != "gone1.example.com" })
+	if err != nil || len(got) != 1 || got[0].Host != "web1.example.com" || got[0].Title != "/a" || got[0].Tag != "t" {
 		t.Errorf("loaded %+v, %v", got, err)
 	}
 	// The file's name says whose it is, whatever stands inside.
-	os.WriteFile(filepath.Join(dir, "web2.json"), []byte(`[{"host":"web1","type":"file","title":"/b","origin":"o"}]`), 0o600)
-	got, _ = LoadExports(dir, func(h string) bool { return h == "web2" })
-	if len(got) != 1 || got[0].Host != "web2" {
+	os.WriteFile(filepath.Join(dir, "web2.example.com.json"), []byte(`[{"host":"web1.example.com","type":"file","title":"/b","origin":"o"}]`), 0o600)
+	got, _ = LoadExports(dir, func(h string) bool { return h == "web2.example.com" })
+	if len(got) != 1 || got[0].Host != "web2.example.com" {
 		t.Errorf("a file claiming another host's name: %+v", got)
 	}
 	// Exporting nothing any more removes the file.
-	if err := SaveExports(dir, "web1", nil); err != nil {
+	if err := SaveExports(dir, "web1.example.com", nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "web1.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "web1.example.com.json")); !os.IsNotExist(err) {
 		t.Error("the file of a host that exports nothing is still there")
 	}
 	// A host name is a file name here: nothing that leaves the directory.
@@ -361,32 +361,32 @@ func TestExportsDoNotSeeFacts(t *testing.T) {
 		"title":     "  - file: \"/etc/{{ .facts.hostname }}\"\n    content: x\n    export: true\n",
 		"template":  "  - file: /etc/x\n    template: by-fact.tmpl\n    export: true\n",
 	} {
-		_, _, err := compileWith(t, site(resources), "web1", nil, false)
+		_, _, err := compileWith(t, site(resources), "web1.example.com", nil, false)
 		if err == nil || !strings.Contains(err.Error(), "does not see the host's facts") || !strings.Contains(err.Error(), "with_facts: true") {
 			t.Errorf("a fact in the %s of an exported resource: %v", name, err)
 		}
 	}
 	// What the inventory says about the host is there, and so is a fact
 	// where it only decides whether to export.
-	_, exports, err := compileWith(t, site("  - file: \"/etc/{{ .host.name }}\"\n    template: by-name.tmpl\n    export: true\n    when: facts.os.family == \"debian\"\n"), "web1", nil, false)
-	if err != nil || len(exports) != 1 || exports[0].Title != "/etc/web1" || exports[0].Attrs["content"] != "host web1\n" {
+	_, exports, err := compileWith(t, site("  - file: \"/etc/{{ .host.name }}\"\n    template: by-name.tmpl\n    export: true\n    when: facts.os.family == \"debian\"\n"), "web1.example.com", nil, false)
+	if err != nil || len(exports) != 1 || exports[0].Title != "/etc/web1.example.com" || exports[0].Attrs["content"] != "host web1.example.com\n" {
 		t.Errorf("an export from the inventory: %+v, %v", exports, err)
 	}
 	// Asked for, facts are given.
-	_, exports, err = compileWith(t, site("  - file: /etc/x\n    content: \"{{ .facts.hostname }}\"\n    export: true\n    with_facts: true\n"), "web1", nil, false)
-	if err != nil || len(exports) != 1 || exports[0].Attrs["content"] != "web1" {
+	_, exports, err = compileWith(t, site("  - file: /etc/x\n    content: \"{{ .facts.hostname }}\"\n    export: true\n    with_facts: true\n"), "web1.example.com", nil, false)
+	if err != nil || len(exports) != 1 || exports[0].Attrs["content"] != "web1.example.com" {
 		t.Errorf("with_facts: true: %+v, %v", exports, err)
 	}
 	// A resource that is not exported sees them as ever, and has no use for the switch.
-	cat, _, err := compileWith(t, site("  - file: /etc/x\n    content: \"{{ .facts.hostname }}\"\n"), "web1", nil, false)
-	if err != nil || has(cat, "file[/etc/x]").Str("content") != "web1" {
+	cat, _, err := compileWith(t, site("  - file: /etc/x\n    content: \"{{ .facts.hostname }}\"\n"), "web1.example.com", nil, false)
+	if err != nil || has(cat, "file[/etc/x]").Str("content") != "web1.example.com" {
 		t.Errorf("an ordinary resource: %v", err)
 	}
-	if _, _, err := compileWith(t, site("  - file: /etc/x\n    content: x\n    with_facts: true\n"), "web1", nil, false); err == nil || !strings.Contains(err.Error(), "with_facts is for exported resources") {
+	if _, _, err := compileWith(t, site("  - file: /etc/x\n    content: x\n    with_facts: true\n"), "web1.example.com", nil, false); err == nil || !strings.Contains(err.Error(), "with_facts is for exported resources") {
 		t.Errorf("with_facts on an ordinary resource: %v", err)
 	}
 	// Another missing variable is reported as that, without the talk of facts.
-	if _, _, err := compileWith(t, site("  - file: /etc/x\n    content: \"{{ .nosuchvar }}\"\n    export: true\n"), "web1", nil, false); err == nil || strings.Contains(err.Error(), "does not see the host's facts") {
+	if _, _, err := compileWith(t, site("  - file: /etc/x\n    content: \"{{ .nosuchvar }}\"\n    export: true\n"), "web1.example.com", nil, false); err == nil || strings.Contains(err.Error(), "does not see the host's facts") {
 		t.Errorf("a missing variable in an export: %v", err)
 	}
 }

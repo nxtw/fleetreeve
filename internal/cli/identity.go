@@ -26,7 +26,7 @@ import (
 //
 //	sudo fleetreeve identity init          once, on the server
 //	run-as: fleetreeve                     in .fleetreeve.yaml
-//	fleetreeve enroll web3 -bootstrap-user root
+//	fleetreeve enroll web3.example.com -bootstrap-user root
 //	                                  first contact with a host: logs in
 //	                                  once as an existing account to create
 //	                                  the user there and install the key

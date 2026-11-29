@@ -15,6 +15,7 @@
 | `fleetreeve run -- <command>` | Ad-hoc shell command on each host. |
 | `fleetreeve types [type]` | Built-in documentation, including module types. |
 | `fleetreeve module add\|install\|verify\|list\|init` | Extend fleetreeve with modules: roles and resource types. |
+| `sudo fleetreeve rename-host <name> <full name>` | Give a host another name, in the inventory, on the host and at the server. See [Inventory](inventory.md). |
 | `sudo fleetreeve upgrade` | Bring fleetreeve on this machine to the newest release, and a server's services with it. See [Upgrading](server-setup.md#upgrading). |
 
 Common options: `-i inventory`, `-l hosts,groups`, `-e key=value`,
@@ -39,8 +40,8 @@ enroll:                                     # a command's name: only that comman
 With that, enrolling a node - package, token, CA, service - is:
 
 ```sh
-fleetreeve enroll web1 -plan
-fleetreeve enroll web1 web2
+fleetreeve enroll web1.example.com -plan
+fleetreeve enroll web1.example.com web2.example.com
 ```
 
 and `fleetreeve token -ttl 24h` prints the ready-made join command, with no
@@ -71,11 +72,11 @@ Every command takes `-log-format text|json` (or `$FLEETREEVE_LOG_FORMAT`).
 Each line is one object with `time`, `level` and `msg`, plus fields:
 
 ```json
-{"time":"…","level":"INFO","msg":"resource","host":"web1","resource":"file[/etc/motd]","status":"changed","changes":[{"property":"content","from":"sha256:92e7…","to":"sha256:f787…"}],"drifted":true,"origin":"roles/base.yaml:24"}
-{"time":"…","level":"ERROR","msg":"resource","host":"web1","resource":"exec[download]","status":"failed","error":"command: exit status 7: connection refused"}
-{"time":"…","level":"INFO","msg":"run finished","host":"web1","mode":"apply","resources":34,"ok":32,"changed":1,"pending":0,"refreshed":0,"failed":1,"skipped":0,"forgotten":0,"duration_ms":412}
-{"time":"…","level":"INFO","msg":"catalog served","remote":"10.0.1.11:40412","host":"web1","resources":34}
-{"time":"…","level":"WARN","msg":"request refused","remote":"10.0.9.9:51022","path":"/v1/catalog","host":"web1","status":401,"reason":"invalid host or token"}
+{"time":"…","level":"INFO","msg":"resource","host":"web1.example.com","resource":"file[/etc/motd]","status":"changed","changes":[{"property":"content","from":"sha256:92e7…","to":"sha256:f787…"}],"drifted":true,"origin":"roles/base.yaml:24"}
+{"time":"…","level":"ERROR","msg":"resource","host":"web1.example.com","resource":"exec[download]","status":"failed","error":"command: exit status 7: connection refused"}
+{"time":"…","level":"INFO","msg":"run finished","host":"web1.example.com","mode":"apply","resources":34,"ok":32,"changed":1,"pending":0,"refreshed":0,"failed":1,"skipped":0,"forgotten":0,"duration_ms":412}
+{"time":"…","level":"INFO","msg":"catalog served","remote":"10.0.1.11:40412","host":"web1.example.com","resources":34}
+{"time":"…","level":"WARN","msg":"request refused","remote":"10.0.9.9:51022","path":"/v1/catalog","host":"web1.example.com","status":401,"reason":"invalid host or token"}
 ```
 
 Run records (`resource`, `run finished`) go to stdout; everything else

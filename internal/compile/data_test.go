@@ -11,11 +11,11 @@ func dataFixture(t *testing.T, manifestHead string) string {
 		"inventory.yaml": `
 vars: {env: prod, colour: inventory}
 groups:
-  web: {hosts: [web1, web2]}
-  eu: {hosts: [web2]}
+  web: {hosts: [web1.example.com, web2.example.com]}
+  eu: {hosts: [web2.example.com]}
 hosts:
-  web2: {vars: {shape: host-inventory}}
-  db1: {}
+  web2.example.com: {vars: {shape: host-inventory}}
+  db1.example.com: {}
 `,
 		"site.yaml": manifestHead + `
 vars: {port: 80, colour: manifest, size: small}
@@ -23,13 +23,13 @@ resources:
   - file: /etc/app.conf
     content: "{{ .colour }} {{ .port }} {{ .size }} {{ .service }} {{ .packages | join \",\" }} {{ toJson .limits }}\n"
 `,
-		"data/common.yaml":     "service: generic\npackages: [curl]\nlimits: {nofile: 1024, nproc: 100}\nport: 8000\n",
-		"data/os/debian.yaml":  "service: apache2\npackages: [apt-utils]\n",
-		"data/os/redhat.yaml":  "service: httpd\n",
-		"data/groups/web.yaml": "port: 8080\npackages: [nginx, curl]\nlimits: {nofile: 65536}\ncolour: web\n",
-		"data/groups/eu.yaml":  "colour: eu\n",
-		"data/hosts/web2.yaml": "port: 9090\nmode: 0640\n",
-		"data/env/prod.yaml":   "size: large\n",
+		"data/common.yaml":                 "service: generic\npackages: [curl]\nlimits: {nofile: 1024, nproc: 100}\nport: 8000\n",
+		"data/os/debian.yaml":              "service: apache2\npackages: [apt-utils]\n",
+		"data/os/redhat.yaml":              "service: httpd\n",
+		"data/groups/web.yaml":             "port: 8080\npackages: [nginx, curl]\nlimits: {nofile: 65536}\ncolour: web\n",
+		"data/groups/eu.yaml":              "colour: eu\n",
+		"data/hosts/web2.example.com.yaml": "port: 9090\nmode: 0640\n",
+		"data/env/prod.yaml":               "size: large\n",
 	})
 }
 
@@ -47,18 +47,18 @@ func TestDataLayer(t *testing.T) {
 	// the most specific level that has it.
 	dir := dataFixture(t, "")
 	for host, want := range map[string]string{
-		// db1: only common and os apply. Data beats the manifest default
+		// db1.example.com: only common and os apply. Data beats the manifest default
 		// (port) and the inventory (colour is not in its data: inventory).
-		"db1": `inventory 8000 small apache2 apt-utils {"nofile":1024,"nproc":100}`,
-		// web1: the group overrides port, packages, limits and colour.
-		"web1": `web 8080 small apache2 apt-utils {"nofile":1024,"nproc":100}`,
-		// web2: the host file wins for port; of its two groups the later
+		"db1.example.com": `inventory 8000 small apache2 apt-utils {"nofile":1024,"nproc":100}`,
+		// web1.example.com: the group overrides port, packages, limits and colour.
+		"web1.example.com": `web 8080 small apache2 apt-utils {"nofile":1024,"nproc":100}`,
+		// web2.example.com: the host file wins for port; of its two groups the later
 		// one (eu) wins for colour, as in the inventory.
-		"web2": `eu 9090 small apache2 apt-utils {"nofile":1024,"nproc":100}`,
+		"web2.example.com": `eu 9090 small apache2 apt-utils {"nofile":1024,"nproc":100}`,
 	} {
 		// os/ is less specific than groups/: on the web hosts the group's
 		// packages and limits replace those from os/ and common.
-		if host != "db1" {
+		if host != "db1.example.com" {
 			want = strings.Replace(want, "apt-utils", "nginx,curl", 1)
 			want = strings.Replace(want, `{"nofile":1024,"nproc":100}`, `{"nofile":65536}`, 1)
 		}
@@ -67,7 +67,7 @@ func TestDataLayer(t *testing.T) {
 		}
 	}
 	// -e still beats everything.
-	if got := content(t, dir, "web2", map[string]any{"port": float64(1)}); !strings.HasPrefix(got, "eu 1 ") {
+	if got := content(t, dir, "web2.example.com", map[string]any{"port": float64(1)}); !strings.HasPrefix(got, "eu 1 ") {
 		t.Errorf("-e: %q", got)
 	}
 }
@@ -87,13 +87,13 @@ data:
     limits: deep                  # maps merge key by key
 `)
 	want := `eu 9090 large apache2 curl,apt-utils,nginx {"nofile":65536,"nproc":100}` + "\n"
-	if got := content(t, dir, "web2", nil); got != want {
+	if got := content(t, dir, "web2.example.com", nil); got != want {
 		t.Errorf("merge:\n got %q\nwant %q", got, want)
 	}
 
 	// Explain: which files applied, and where a value comes from.
 	inv, _ := LoadInventory(filepath.Join(dir, "inventory.yaml"))
-	h, _ := inv.Host("web2")
+	h, _ := inv.Host("web2.example.com")
 	ex, err := Explain(Input{Manifest: filepath.Join(dir, "site.yaml"), Host: h, Inventory: inv,
 		Facts: map[string]any{"os": map[string]any{"family": "debian"}}})
 	if err != nil {
@@ -103,12 +103,12 @@ data:
 	for _, l := range ex.Levels {
 		files = append(files, l.File+"="+strings.SplitN(l.Status, ":", 2)[0])
 	}
-	wantFiles := "hosts/web2.yaml=used groups/eu.yaml=used groups/web.yaml=used env/prod.yaml=used region/{{ .region }}=skipped os/debian.yaml=used common.yaml=used"
+	wantFiles := "hosts/web2.example.com.yaml=used groups/eu.yaml=used groups/web.yaml=used env/prod.yaml=used region/{{ .region }}=skipped os/debian.yaml=used common.yaml=used"
 	if strings.Join(files, " ") != wantFiles {
 		t.Errorf("levels:\n got %s\nwant %s", strings.Join(files, " "), wantFiles)
 	}
 	src := ex.Sources["port"]
-	if len(src) != 4 || src[0].Source != "site.yaml (default)" || src[3].Source != "data/hosts/web2.yaml" || ex.Vars["port"] != 9090 {
+	if len(src) != 4 || src[0].Source != "site.yaml (default)" || src[3].Source != "data/hosts/web2.example.com.yaml" || ex.Vars["port"] != 9090 {
 		t.Errorf("port sources: %+v = %v", src, ex.Vars["port"])
 	}
 	if last := ex.Sources["colour"]; last[len(last)-1].Source != "data/groups/eu.yaml" {
@@ -123,9 +123,9 @@ data:
 	if err != nil {
 		t.Fatal(err)
 	}
-	web1 := c.invData["hosts"].(map[string]any)["web1"].(map[string]any)["vars"].(map[string]any)
+	web1 := c.invData["hosts"].(map[string]any)["web1.example.com"].(map[string]any)["vars"].(map[string]any)
 	if web1["port"] != 8080 || web1["service"] != "generic" {
-		t.Errorf("web1 seen from web2: %v", web1)
+		t.Errorf("web1.example.com seen from web2.example.com: %v", web1)
 	}
 }
 

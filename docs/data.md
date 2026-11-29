@@ -13,11 +13,11 @@ data/
   common.yaml           every host
   os/redhat.yaml        hosts of that OS family (.facts.os.family)
   groups/web.yaml       hosts in that inventory group
-  hosts/web2.yaml       that one host
+  hosts/web2.example.com.yaml   that one host
 ```
 
 ```yaml
-# data/common.yaml          # data/os/redhat.yaml        # data/hosts/web2.yaml
+# data/common.yaml          # data/os/redhat.yaml        # data/hosts/web2.example.com.yaml
 http_port: 80               chrony_service: chronyd      http_port: 9090
 chrony_service: chrony
 ```
@@ -36,12 +36,12 @@ Data files may use templates, facts and other variables, like any value.
 `fleetreeve lookup` answers "what does this host get, and why":
 
 ```
-$ fleetreeve lookup -i inventory.yaml -l web2 site.yaml http_port
-▸ web2
-  http_port = 9090  ← data/hosts/web2.yaml
-      data/common.yaml          80    overridden
-      data/groups/web.yaml      8080  overridden
-      data/hosts/web2.yaml      9090  wins
+$ fleetreeve lookup -i inventory.yaml -l web2.example.com site.yaml http_port
+▸ web2.example.com
+  http_port = 9090  ← data/hosts/web2.example.com.yaml
+      data/common.yaml                  80    overridden
+      data/groups/web.yaml              8080  overridden
+      data/hosts/web2.example.com.yaml  9090  wins
 ```
 
 Without a variable name it lists every variable of the host with its

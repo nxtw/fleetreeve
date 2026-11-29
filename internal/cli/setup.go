@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"github.com/nxtw/fleetreeve/internal/compile"
 	"math/big"
 	"net"
 	"os"
@@ -817,7 +818,17 @@ func setup(ctx context.Context, o *options) error {
 	// A first configuration, where there is none.
 	self, address := "", ""
 	if ans.Self {
-		self, _, _ = strings.Cut(fqdn(), ".")
+		// Hosts are called by their full name; a machine that does not
+		// know its own goes by the name the hosts reach it by.
+		if self = fqdn(); compile.FullName(self) != nil {
+			self = ans.Name
+		}
+		if err := compile.FullName(self); err != nil || self == "localhost" {
+			fmt.Printf("  ! This machine does not know its full name (it says %q), so it is not made the first host. Give it one (hostnamectl set-hostname <name.domain>) and enroll it then.\n", fqdn())
+			self, ans.Self = "", false
+		}
+	}
+	if ans.Self {
 		if address = outboundIP(); address == "" {
 			address = ans.Name
 		}
