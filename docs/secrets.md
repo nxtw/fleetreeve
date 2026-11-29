@@ -29,8 +29,9 @@ and in a condition: `when: secret("feature/flag") == "on"`.
 - **Only the fleetreeve server reads secrets.** It does so while it
   compiles a host's catalog, for the secrets that catalog asks for. Hosts
   never talk to Vault and hold no token for it.
-- **A host gets the secrets its own configuration uses**, inside its
-  catalog, over the connection that already carries its configuration.
+- **A host gets the secrets its own resources hold**, and no others -
+  not one that a variable names but nothing on that host uses - inside
+  its catalog, over the connection that already carries its configuration.
   It cannot ask for others: which secrets a host gets is decided by your
   manifests and data, not by the host.
 - **What holds a secret is not shown.** A `file` whose content contains

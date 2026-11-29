@@ -129,16 +129,26 @@ func (b *secretBox) guard(res []*core.Resource) error {
 	return nil
 }
 
-// mask lists the values handed out, longest first, for the catalog: the
-// host that runs it replaces them in whatever the run reports (an error
-// that quotes a command, a change line) before that leaves the host.
-func (b *secretBox) mask() []string {
+// mask lists, longest first, the secrets that are in these resources:
+// the host that runs them replaces those values in whatever the run
+// reports (an error that quotes a command, a change line) before that
+// leaves the host. Only those: a secret that was read for a variable the
+// host's resources do not use, for a condition, or for a resource that
+// is exported to others, is not this host's to have, and the list goes
+// to the host.
+func (b *secretBox) mask(res []*core.Resource) []string {
 	if b == nil || len(b.values) == 0 {
 		return nil
 	}
-	out := make([]string, 0, len(b.values))
+	var out []string
 	for v := range b.values {
-		out = append(out, v)
+		one := &secretBox{values: map[string]bool{v: true}}
+		for _, r := range res {
+			if one.holds(map[string]any(r.Attrs)) {
+				out = append(out, v)
+				break
+			}
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if len(out[i]) != len(out[j]) {
