@@ -380,9 +380,25 @@ func (c *compiler) decl(m *Manifest, d *Decl, data map[string]any) error {
 				continue
 			}
 		}
+		// What is exported is applied on other hosts, and facts are the
+		// host's own word about itself: an exported resource is worked
+		// out without them unless it says it wants them.
+		tag, exported, err := exportTag(d, scope)
+		if err != nil {
+			return fail("export: %v", err)
+		}
+		if _, set := d.Meta["with_facts"]; set && !exported {
+			return fail("with_facts is for exported resources; any other resource sees the facts anyway")
+		}
+		full := scope
+		if exported {
+			if scope, err = exportScope(d, scope); err != nil {
+				return fail("with_facts: %v", err)
+			}
+		}
 		attrs, err := renderAny(d.Attrs, scope)
 		if err != nil {
-			return fail("%v", err)
+			return fail("%v", noFactsHint(err, exported, scope, full))
 		}
 		rels := map[string][]string{}
 		for _, rel := range []string{"require", "before", "notify", "subscribe"} {
@@ -405,13 +421,11 @@ func (c *compiler) decl(m *Manifest, d *Decl, data map[string]any) error {
 		for _, rawTitle := range d.Titles {
 			title, err := render(rawTitle, scope)
 			if err != nil {
-				return fail("title: %v", err)
+				return fail("title: %v", noFactsHint(err, exported, scope, full))
 			}
-			if tag, exported, err := exportTag(d, scope); err != nil {
-				return fail("export: %v", err)
-			} else if exported {
+			if exported {
 				if err := c.export(m, d, tag, title, attrs.(map[string]any), rels, scope, origin); err != nil {
-					return err
+					return fmt.Errorf("%v", noFactsHint(err, exported, scope, full))
 				}
 				continue
 			}

@@ -61,6 +61,44 @@ type collect struct {
 
 const noExportsHelp = "exported resources need a place where they are kept between runs: -exports <dir> (the server keeps them next to its reports by itself)"
 
+// exportScope is what an exported resource is worked out with: everything
+// the host's other resources see, except its facts - unless the
+// declaration has `with_facts: true`.
+//
+// Facts are reported by the host itself, and whoever controls a host
+// controls what it reports. In a host's own catalog that harms nobody
+// else. In an exported resource it would let one host put words of its
+// choosing into what is applied, as root, on every host that collects.
+// So the default is that it cannot; the names and addresses of the
+// inventory, which a host does not get to choose, remain.
+func exportScope(d *Decl, scope map[string]any) (map[string]any, error) {
+	if raw, set := d.Meta["with_facts"]; set {
+		v, err := renderAny(raw, scope)
+		if err != nil {
+			return nil, err
+		}
+		if truthy(v) {
+			return scope, nil
+		}
+	}
+	return merge(scope, map[string]any{"facts": map[string]any{}}), nil
+}
+
+// noFactsHint says why a fact was not there, when that is why an exported
+// resource could not be worked out.
+func noFactsHint(err error, exported bool, scope, full map[string]any) error {
+	if err == nil || !exported {
+		return err
+	}
+	if f, _ := scope["facts"].(map[string]any); len(f) > 0 {
+		return err // it was given the facts: the error is about something else
+	}
+	if _, has := full["facts"]; !has || !strings.Contains(err.Error(), "map has no entry for key") || !strings.Contains(err.Error(), ".facts") {
+		return err
+	}
+	return fmt.Errorf("%v\n       An exported resource does not see the host's facts: other hosts apply it, and facts are whatever the host says they are. Use host.name, host.address or your data; or, where a made-up value could do no harm on the hosts that collect it, give the resource with_facts: true", err)
+}
+
 // exportTag reads a declaration's `export:`. `export: true` exports
 // without a tag; any other text is the tag.
 func exportTag(d *Decl, scope map[string]any) (tag string, exported bool, err error) {

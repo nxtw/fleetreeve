@@ -38,12 +38,34 @@ Any resource can be exported, by giving it `export:`.
 | `export: true` | exported without a tag |
 
 An exported resource is **worked out on the host that declares it**, with
-that host's variables and facts, and then set aside instead of applied.
-What travels is the finished resource: a `template:` or `source:` has
-been read and has become content.
+that host's variables and what the inventory says about it, and then set
+aside instead of applied. What travels is the finished resource: a
+`template:` or `source:` has been read and has become content.
+
+**It does not see the host's facts**, unless it has `with_facts: true`.
+Facts are what a host reports about itself, and whoever controls a host
+controls what it reports. In the host's own catalog that harms nobody
+else; in an exported resource it would put words of that host's choosing
+into what other hosts apply as root. So `{{ .facts.… }}` in an exported
+resource is an error that says so, and what you build exports from is
+what the host does not get to choose: `host.name`, `host.address`, its
+groups, your data.
+
+```yaml
+  - line: "known host {{ .host.name }}"
+    path: /etc/ssh/ssh_known_hosts
+    line: "{{ .host.name }} {{ .facts.custom.ssh_host_key }}"
+    export: hostkeys
+    with_facts: true      # a host's key can only come from the host
+```
+
+Use `with_facts: true` where the fact is the point, as here, and where a
+made-up value could do no more than break the entry it is in.
 
 - `when` and `each` work as on any resource, and decide what a host
-  exports.
+  exports. They do see facts: `when: facts.os.family == "debian"` on an
+  exported resource is fine, since it decides whether the host exports,
+  not what.
 - `require`, `before`, `notify`, `subscribe` and `rollback` are refused on
   an exported resource: it is not applied there, so there is nothing for
   them to refer to. They go on the `collect`.
@@ -151,16 +173,18 @@ hold what a catalog holds, a password in a file's content for instance.
 
 - **Whatever a host exports is applied, as root, on the hosts that
   collect it.** That is the point, and it is why exports are only ever
-  made by your manifests, compiled on the server - a host cannot hand in
-  a resource of its own making. But a host does supply its **facts**, and
-  facts can be made up by whoever controls the host. An exported resource
-  built from `facts.…` carries that host's word into other hosts. Build
-  exports from the inventory - `host.name`, `host.address`, group
-  membership, your data - and use facts in them only where a wrong value
-  could do no harm.
-- A host that controls its facts could also export a title another host
-  uses, to make the collectors fail to compile. Titles from `host.name`
-  cannot clash.
+  made by your manifests, compiled on the server: a host cannot hand in
+  a resource of its own making, and by default nothing it reports about
+  itself gets into one either (see above).
+- That default has an edge you should know: a *variable* whose value
+  you took from a fact - in your data, or with `each` over a fact - is a
+  variable like any other by the time an exported resource uses it.
+  Keep facts out of what exports are built from, or treat what comes of
+  it as you would `with_facts: true`.
+- A `collect` only takes in the types it names. Collecting `exec`, or a
+  type that runs commands, means running what other hosts' catalogs
+  said to run; name such types only where every exporting host is one
+  you would let do that.
 - Collecting is by type and tag, not by content: be as specific with tags
   as you would be with names.
 - Exported resources are not a message bus. For a value one host should
