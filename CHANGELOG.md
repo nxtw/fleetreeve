@@ -4,7 +4,7 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
-## Unreleased
+## 0.2.0
 
 - **New: secrets, kept in Vault.** A manifest, a variable or data asks
   for a password, token or key by name - `{{ secret "mail/app-password" }}` -
