@@ -83,6 +83,9 @@ Pull mode (optional; nodes fetch their own catalog instead of being pushed to):
   fleetreeve vault deploy|unseal                 Run Vault on this machine, in a container (deploy: with sudo)
   fleetreeve vault webcert                       Certificates from Vault for the web console and Vault's own
                                             interface, renewed by a daily timer (with sudo)
+  fleetreeve secret list|set|rm [name]           Secrets for manifests ({{ secret "name" }}), kept in Vault:
+                                            name them, set them, remove them. "vault secrets" prepares
+                                            a Vault that an earlier fleetreeve set up for them, once
   fleetreeve identity init|show|key              The server's own user and SSH key pair, so that
                                             nothing depends on personal accounts (init: with sudo)
   fleetreeve status -server <url> -secret-file <f>   The same, from anywhere, through the API
@@ -184,6 +187,7 @@ type options struct {
 	yes                                          bool
 	vaultAddr, vaultTokenFile, vaultPKI          string
 	vaultRole, vaultCA, certTTL, certsDir        string
+	vaultSecrets                                 string
 	requireCert, newCert                         bool
 	domains                                      string
 	vaultImage, webNames                         string
@@ -271,6 +275,7 @@ func parse(cmd string, args []string) (*options, error) {
 	fs.StringVar(&o.vaultTokenFile, "vault-token-file", "", "")
 	fs.StringVar(&o.vaultPKI, "vault-pki", "", "")
 	fs.StringVar(&o.vaultRole, "vault-role", "", "")
+	fs.StringVar(&o.vaultSecrets, "vault-secrets", "", "")
 	fs.StringVar(&o.vaultCA, "vault-ca", "", "")
 	fs.StringVar(&o.certTTL, "cert-ttl", "", "")
 	fs.StringVar(&o.certsDir, "certs", "", "")
@@ -433,12 +438,14 @@ func Main(args []string) int {
 		err = upgrade(ctx, o)
 	case "vault":
 		err = vaultCmd(ctx, o)
+	case "secret", "secrets":
+		err = secretCmd(ctx, o)
 	case "types":
 		err = describeTypes(o)
 	case "version":
 		fmt.Println("fleetreeve", Version)
 	default:
-		err = fmt.Errorf("unknown command %q%s", cmd, core.Suggest(cmd, []string{"plan", "apply", "validate", "graph", "lookup", "rollback", "facts", "state", "run", "types", "serve", "token", "enroll", "unenroll", "install", "pull", "status", "dashboard", "user", "module", "identity", "setup", "upgrade", "vault", "version"}))
+		err = fmt.Errorf("unknown command %q%s", cmd, core.Suggest(cmd, []string{"plan", "apply", "validate", "graph", "lookup", "rollback", "facts", "state", "run", "types", "serve", "token", "enroll", "unenroll", "install", "pull", "status", "dashboard", "user", "module", "identity", "setup", "upgrade", "vault", "secret", "version"}))
 	}
 	if err != nil {
 		notef(slog.LevelError, "%v", err)
@@ -615,10 +622,11 @@ func converge(ctx context.Context, o *options, plan bool) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	secrets := o.secrets(ctx)
 	for {
 		store := o.exportStore()
 		code, err := convergeOnce(ctx, o, plan, manifest, hosts, func(h *compile.Host, f map[string]any) (*core.Catalog, error) {
-			in := compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, Prune: !o.noPrune, NoExports: store == ""}
+			in := compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, Prune: !o.noPrune, NoExports: store == "", Secrets: secrets}
 			if store != "" {
 				exported, err := compile.LoadExports(store, func(name string) bool { _, ok := inv.Host(name); return ok })
 				if err != nil {
@@ -811,14 +819,14 @@ func validate(o *options) error {
 	// the hosts that collect. Nothing is kept: this checks, it does not run.
 	var exported []compile.Exported
 	for _, h := range hosts {
-		_, exports, err := compile.CompileExports(compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra})
+		_, exports, err := compile.CompileExports(compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, SecretPlaceholders: true})
 		if err != nil {
 			return fmt.Errorf("%s: %v", h.Name, err)
 		}
 		exported = append(exported, exports...)
 	}
 	for _, h := range hosts {
-		cat, exports, err := compile.CompileExports(compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, Exports: exported})
+		cat, exports, err := compile.CompileExports(compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, Exports: exported, SecretPlaceholders: true})
 		if err != nil {
 			return fmt.Errorf("%s: %v", h.Name, err)
 		}
@@ -860,7 +868,7 @@ func graph(o *options) error {
 	if err != nil {
 		return err
 	}
-	cat, err := compile.Compile(compile.Input{Manifest: manifest, Host: hosts[0], Inventory: inv, Facts: f, Extra: o.extra})
+	cat, err := compile.Compile(compile.Input{Manifest: manifest, Host: hosts[0], Inventory: inv, Facts: f, Extra: o.extra, SecretPlaceholders: true})
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,28 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## Unreleased
+
+- **New: secrets, kept in Vault.** A manifest, a variable or data asks
+  for a password, token or key by name - `{{ secret "mail/app-password" }}` -
+  and the server reads it from Vault while it compiles the catalog of a
+  host that uses it. Hosts never talk to Vault. A file that holds a
+  secret is treated as `sensitive` by itself. See
+  [docs/secrets.md](docs/secrets.md).
+- **An interface for them:** *Secrets* in the console, for admins, and
+  `fleetreeve secret list|set|rm`. Both name, set and remove; neither can
+  show a value, because the server has no request that returns one.
+  Setting and removing are logged with who did it.
+- A new API token, `secrets` (`fleetreeve token -api secrets`), which may
+  do that and nothing else; the console uses it.
+- `fleetreeve setup` with Vault prepares all of this. **A Vault that an
+  earlier version set up needs one step, once:**
+  `sudo fleetreeve vault secrets -vault-addr <url>`, with a token that may
+  administer Vault. Until then everything works as before, and the
+  console says what is missing.
+- `fleetreeve validate` and `graph` put a stand-in where a secret would
+  go, so manifests can be checked where Vault is not.
+
 ## 0.1.9
 
 - The console shows **which fleetreeve each host runs**: a column

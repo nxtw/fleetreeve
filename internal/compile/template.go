@@ -125,7 +125,16 @@ func funcs(data map[string]any) template.FuncMap {
 		},
 		"b64enc": func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
 		"env":    os.Getenv, // environment of the controller
-		"__true": truthy,    // for conditions (when.go)
+		// secret NAME [FIELD]: a value that is kept elsewhere (secrets.go).
+		"secret": func(name string, field ...string) (string, error) {
+			box, _ := data[secretsKey].(*secretBox)
+			f := ""
+			if len(field) > 0 {
+				f = field[0]
+			}
+			return box.get(name, f)
+		},
+		"__true": truthy, // for conditions (when.go)
 	}
 }
 

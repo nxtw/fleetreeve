@@ -16,6 +16,9 @@ same port as the node endpoints. The full reference is
 | `POST /v1/hosts/{name}/actions` | ask a host to apply now, do a dry run, roll a resource back or release it | operator |
 | `POST /v1/hosts/{name}/actions` with `kind: command` | run a shell command on a host, as root | exec |
 | `GET /v1/actions` | requests waiting for hosts, and what hosts carried out lately (with command output) | operator |
+| `GET /v1/secrets` | the names of the [secrets](secrets.md) and when each was last set; never a value | secrets |
+| `PUT /v1/secrets/{name}` | set a secret: `{"value": "..."}` | secrets |
+| `DELETE /v1/secrets/{name}` | remove one | secrets |
 | `GET /v1/history` | the log of every run and request, newest first; `host`, `only=changes`, `limit`, and `before` to page back | read |
 | `DELETE /v1/hosts/{name}/actions/{id}` | withdraw a request the host has not collected | operator |
 | `POST /v1/tokens` | the node token of a known host | admin |
@@ -36,6 +39,7 @@ Tokens are bearer tokens derived from the server secret:
 fleetreeve token -secret-file server.secret -api read      # may read
 fleetreeve token -secret-file server.secret -api operator  # may also ask hosts to run now and to roll resources back
 fleetreeve token -secret-file server.secret -api exec      # may also run shell commands on hosts, as root
+fleetreeve token -secret-file server.secret -api secrets   # may name, set and remove secrets, and nothing else
 fleetreeve token -secret-file server.secret -api admin     # may also change hosts and mint tokens
 ```
 

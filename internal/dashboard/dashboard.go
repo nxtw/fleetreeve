@@ -38,6 +38,10 @@ type Source interface {
 	// its own (CanExec).
 	SendExec(ctx context.Context, path string, body any) ([]byte, error)
 	CanExec() bool
+	// Secrets names, sets and removes secrets, which needs a token of its
+	// own as well (CanSecrets). It cannot read one.
+	Secrets(ctx context.Context, method, path string, body any) ([]byte, error)
+	CanSecrets() bool
 }
 
 type apiSource struct {
@@ -45,6 +49,16 @@ type apiSource struct {
 	token    string // read
 	operator string // optional: runs and rollbacks
 	exec     string // optional: shell commands
+	secrets  string // optional: secrets
+}
+
+func (a apiSource) CanSecrets() bool { return a.secrets != "" }
+
+func (a apiSource) Secrets(ctx context.Context, method, path string, body any) ([]byte, error) {
+	if a.secrets == "" {
+		return nil, fmt.Errorf("this console was not set up to manage secrets")
+	}
+	return a.client.Send(ctx, method, path, a.secrets, body)
 }
 
 func (a apiSource) CanExec() bool { return a.exec != "" }
@@ -72,8 +86,8 @@ func (a apiSource) Send(ctx context.Context, method, path string, body any) ([]b
 // NewAPISource reads from a fleetreeve server with its read token. With the
 // operator token as well, the console can ask nodes to roll resources
 // back; without it, it stays strictly read-only.
-func NewAPISource(client *pull.Client, readToken, operatorToken, execToken string) Source {
-	return apiSource{client, readToken, operatorToken, execToken}
+func NewAPISource(client *pull.Client, readToken, operatorToken, execToken, secretsToken string) Source {
+	return apiSource{client, readToken, operatorToken, execToken, secretsToken}
 }
 
 // Sample is one point of the fleet's history as seen by this dashboard.
@@ -238,13 +252,16 @@ func (d *Dashboard) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		u, _ := d.identify(r)
 		writeJSON(w, http.StatusOK, map[string]any{"user": u.Name, "role": u.Role, "login": d.Users != nil, "can_act": d.canAct(r),
-			"can_exec": d.canExec(r), "can_manage": u.Role == RoleAdmin, "min_password": MinPassword, "must_change": u.MustChange})
+			"can_exec": d.canExec(r), "can_manage": u.Role == RoleAdmin, "can_secrets": d.canSecrets(r), "min_password": MinPassword, "must_change": u.MustChange})
 	})
 	mux.HandleFunc("GET /api/users", d.listUsers)
 	mux.HandleFunc("POST /api/users", d.addUser)
 	mux.HandleFunc("PATCH /api/users/{name}", d.changeUser)
 	mux.HandleFunc("DELETE /api/users/{name}", d.removeUser)
 	mux.HandleFunc("POST /api/password", d.changePassword)
+	mux.HandleFunc("GET /api/secrets", d.listSecrets)
+	mux.HandleFunc("PUT /api/secrets/{name...}", d.setSecret)
+	mux.HandleFunc("DELETE /api/secrets/{name...}", d.removeSecret)
 	mux.HandleFunc("GET /api/hosts/{name}", d.host)
 	mux.HandleFunc("GET /api/history", d.history)
 	mux.HandleFunc("POST /api/run", d.run)

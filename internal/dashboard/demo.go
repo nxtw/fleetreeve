@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -31,8 +32,45 @@ func NewDemoSource() Source {
 	return demoSource{start: time.Now(), mu: &sync.Mutex{}, queue: map[string][]pull.Action{}, done: map[string][]pull.ActionResult{}}
 }
 
-func (d demoSource) CanAct() bool  { return true }
-func (d demoSource) CanExec() bool { return true }
+func (d demoSource) CanAct() bool     { return true }
+func (d demoSource) CanExec() bool    { return true }
+func (d demoSource) CanSecrets() bool { return true }
+
+// demoSecrets stands in for Vault: names and dates, and no values at all.
+var demoSecrets = struct {
+	mu   sync.Mutex
+	list map[string]pull.SecretInfo
+}{list: map[string]pull.SecretInfo{
+	"mail/app-password":      {Name: "mail/app-password", Updated: time.Now().Add(-26 * time.Hour).UTC().Format(time.RFC3339), Version: 2},
+	"backup/passphrase":      {Name: "backup/passphrase", Updated: time.Now().Add(-90 * 24 * time.Hour).UTC().Format(time.RFC3339), Version: 1},
+	"grafana/admin":          {Name: "grafana/admin", Updated: time.Now().Add(-9 * 24 * time.Hour).UTC().Format(time.RFC3339), Version: 3},
+	"shop/database/password": {Name: "shop/database/password", Updated: time.Now().Add(-40 * time.Minute).UTC().Format(time.RFC3339), Version: 1},
+}}
+
+func (d demoSource) Secrets(_ context.Context, method, path string, _ any) ([]byte, error) {
+	demoSecrets.mu.Lock()
+	defer demoSecrets.mu.Unlock()
+	name := strings.TrimPrefix(strings.SplitN(path, "?", 2)[0], "/v1/secrets/")
+	switch method {
+	case "GET":
+		list := pull.SecretList{Available: true, Secrets: []pull.SecretInfo{}}
+		for _, s := range demoSecrets.list {
+			list.Secrets = append(list.Secrets, s)
+		}
+		sort.Slice(list.Secrets, func(a, b int) bool { return list.Secrets[a].Name < list.Secrets[b].Name })
+		return json.Marshal(list)
+	case "PUT":
+		s := demoSecrets.list[name]
+		demoSecrets.list[name] = pull.SecretInfo{Name: name, Updated: time.Now().UTC().Format(time.RFC3339), Version: s.Version + 1}
+		return json.Marshal(map[string]string{"name": name, "status": "set"})
+	case "DELETE":
+		if _, ok := demoSecrets.list[name]; !ok {
+			return nil, fmt.Errorf("there is no secret %s", name)
+		}
+		delete(demoSecrets.list, name)
+	}
+	return nil, nil
+}
 
 func (d demoSource) SendExec(ctx context.Context, path string, body any) ([]byte, error) {
 	return d.Send(ctx, "POST", path, body)

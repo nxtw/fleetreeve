@@ -31,6 +31,7 @@ type Vault struct {
 	Role      string // the PKI role, default "fleetreeve"
 	Namespace string // Vault Enterprise namespace, optional
 	TTL       string // asked of Vault for each certificate, e.g. "72h"; empty: the role's default
+	Secrets   string // the key-value engine for secrets (vaultkv.go), default "fleetreeve"
 	http      *http.Client
 }
 
@@ -357,6 +358,12 @@ func (v *Vault) Setup(ctx context.Context, s VaultSetup) (token string, did []st
 		return "", did, err
 	}
 	did = append(did, "policy "+policy+": sign with those roles, and revoke")
+	// A place for the secrets of manifests, which the same token may use.
+	sdid, err := v.EnableSecrets(ctx)
+	did = append(did, sdid...)
+	if err != nil {
+		return "", did, err
+	}
 	token, orphan, err := v.ServerToken(ctx, s.Period)
 	if err != nil {
 		return "", did, err
@@ -468,6 +475,8 @@ func (v *Vault) writeWebRole(ctx context.Context, names []string) error {
 func (v *Vault) writePolicy(ctx context.Context) (string, error) {
 	policy := "fleetreeve-" + v.Mount + "-" + v.Role
 	rules := fmt.Sprintf("# Written by fleetreeve: what the fleetreeve server may do.\npath \"%[1]s/sign/%[2]s\" { capabilities = [\"update\"] }\npath \"%[1]s/sign/%[3]s\" { capabilities = [\"update\"] }\npath \"%[1]s/revoke\" { capabilities = [\"update\"] }\n", v.Mount, v.Role, v.webRole())
+	// Secrets for manifests (vaultkv.go): its own engine, and only that.
+	rules += fmt.Sprintf("path \"%[1]s/data/*\" { capabilities = [\"create\", \"update\", \"read\"] }\npath \"%[1]s/metadata/*\" { capabilities = [\"list\", \"read\", \"delete\"] }\npath \"%[1]s/metadata\" { capabilities = [\"list\"] }\npath \"%[1]s/config\" { capabilities = [\"read\"] }\n", v.secretsMount())
 	_, err := v.call(ctx, http.MethodPut, "sys/policies/acl/"+policy, map[string]any{"policy": rules}, true)
 	return policy, err
 }

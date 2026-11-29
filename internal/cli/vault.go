@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -39,6 +41,7 @@ const vaultUsage = `usage: fleetreeve vault setup  -vault-addr <url> -vault-toke
        fleetreeve vault revoke <host>...                                    revoke; the host gets a new one at its next run
        sudo fleetreeve vault deploy [-vault-addr https://<this machine>:8200] [-vault-image <image>] [-vault-token-file <file>]
                                                                        run Vault here in a container; with a token file, prepare it too
+       fleetreeve vault secrets -vault-addr <url> [-vault-secrets fleetreeve]   let a Vault set up earlier keep secrets for manifests too
        fleetreeve vault unseal                                              unseal the Vault deployed here
        sudo fleetreeve vault webcert -vault-addr <url> -vault-token-file <the server's> [-web-names a,b]
                                                                        certificates from Vault for the web console and Vault's interface
@@ -55,7 +58,11 @@ func vaultClient(o *options, token string) (*pull.Vault, error) {
 	if o.vaultCA == "" {
 		o.vaultCA = os.Getenv("VAULT_CACERT")
 	}
-	return pull.NewVault(o.vaultAddr, token, o.vaultPKI, o.vaultRole, os.Getenv("VAULT_NAMESPACE"), o.certTTL, o.vaultCA)
+	v, err := pull.NewVault(o.vaultAddr, token, o.vaultPKI, o.vaultRole, os.Getenv("VAULT_NAMESPACE"), o.certTTL, o.vaultCA)
+	if err == nil {
+		v.Secrets = o.vaultSecrets
+	}
+	return v, err
 }
 
 // serverVaultToken reads the token the fleetreeve server uses.
@@ -155,6 +162,36 @@ func vaultCmd(ctx context.Context, o *options) error {
 			}
 		}
 		fmt.Println("\nor run `sudo fleetreeve setup`, which asks for these.")
+		return nil
+
+	case "secrets":
+		// For a Vault that was set up before fleetreeve kept secrets in it:
+		// the engine, and leave for the server's token to use it.
+		admin := os.Getenv("VAULT_TOKEN")
+		if admin == "" {
+			a := &asker{in: bufio.NewReader(os.Stdin)}
+			admin = a.secret("A Vault token that may administer it (it is used now and not kept)")
+		}
+		if admin == "" {
+			return fmt.Errorf("this takes a token that may administer Vault: set $VAULT_TOKEN or enter one")
+		}
+		v, err := vaultClient(o, admin)
+		if err != nil {
+			return err
+		}
+		did, err := v.EnableSecrets(ctx)
+		for _, line := range did {
+			fmt.Println("  ✔ " + line)
+		}
+		if err != nil {
+			return err
+		}
+		if note, err := consoleSecretsToken(o); err != nil {
+			fmt.Printf("  ! the console was not given its token for secrets: %v\n    Add FLEETREEVE_SECRETS_TOKEN=$(fleetreeve token -secret-file <the server's> -api secrets) to its settings and restart it.\n", err)
+		} else if note != "" {
+			fmt.Println("  ✔ " + note)
+		}
+		fmt.Println("\nThe server can keep secrets now, without a restart. Set one with `fleetreeve secret set <name>` or in the console,\nand use it in manifests and data as {{ secret \"<name>\" }}.")
 		return nil
 
 	case "deploy":
@@ -275,4 +312,48 @@ func vaultCmd(ctx context.Context, o *options) error {
 		return nil
 	}
 	return fmt.Errorf("unknown: fleetreeve vault %s\n%s", o.args[0], vaultUsage)
+}
+
+// consoleSecretsToken gives a console that `fleetreeve setup` made on this
+// machine the token to manage secrets with, when it has none yet, and
+// restarts it. On a machine without such a console it does nothing.
+func consoleSecretsToken(o *options) (string, error) {
+	env, err := os.ReadFile(setupEnv)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	if strings.Contains(string(env), "FLEETREEVE_SECRETS_TOKEN=") {
+		return "the console has its token for secrets already", nil
+	}
+	secretFile := o.secretFile
+	if secretFile == "" {
+		secretFile = filepath.Join(setupData, "secret")
+	}
+	secret, _, err := pull.LoadSecret(secretFile, false)
+	if err != nil {
+		return "", err
+	}
+	line := "FLEETREEVE_SECRETS_TOKEN=" + pull.APIToken(secret, "secrets") + "\n"
+	if !strings.HasSuffix(string(env), "\n") {
+		line = "\n" + line
+	}
+	f, err := os.OpenFile(setupEnv, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	if _, err = f.WriteString(line); err == nil {
+		err = f.Close()
+	} else {
+		f.Close()
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := exec.Command("systemctl", "restart", "fleetreeve-dashboard.service").Run(); err != nil {
+		return "the console was given its token for secrets (" + setupEnv + "); restart it to have the Secrets page: systemctl restart fleetreeve-dashboard", nil
+	}
+	return "the console was given its token for secrets and restarted: admins find Secrets in its menu", nil
 }

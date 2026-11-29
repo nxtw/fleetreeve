@@ -35,6 +35,11 @@ type fakeVault struct {
 	calls   []string // administrative calls, as "METHOD path"
 	mounted bool
 	noCA    bool
+	// A key-value engine (version 2) at fleetreeve/, for secrets.
+	kvMounted bool
+	kv        map[string]map[string]any
+	kvVersion map[string]int
+	sealed    bool
 }
 
 func newFakeVault(t *testing.T) (*fakeVault, *httptest.Server) {
@@ -51,13 +56,23 @@ func newFakeVault(t *testing.T) (*fakeVault, *httptest.Server) {
 		auth := r.Header.Get("X-Vault-Token") == "s.test"
 		admin := r.Header.Get("X-Vault-Token") == "s.admin"
 		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1/fleetreeve/"):
+			v.serveKV(w, r, auth || admin)
+		case r.URL.Path == "/v1/sys/mounts/fleetreeve" && admin:
+			v.calls = append(v.calls, "POST sys/mounts/fleetreeve")
+			v.kvMounted = true
+			fmt.Fprint(w, `{}`)
 		case (r.URL.Path == "/v1/pki/ca_chain" || r.URL.Path == "/v1/pki/ca/pem") && v.noCA:
 			w.WriteHeader(204)
 		case r.URL.Path == "/v1/sys/mounts" && admin:
+			kv := ""
+			if v.kvMounted {
+				kv = `,"fleetreeve/":{"type":"kv","options":{"version":"2"}}`
+			}
 			if v.mounted {
-				fmt.Fprint(w, `{"data":{"pki/":{"type":"pki"},"secret/":{"type":"kv"}}}`)
+				fmt.Fprint(w, `{"data":{"pki/":{"type":"pki"},"secret/":{"type":"kv"}`+kv+`}}`)
 			} else {
-				fmt.Fprint(w, `{"data":{"secret/":{"type":"kv"}}}`)
+				fmt.Fprint(w, `{"data":{"secret/":{"type":"kv"}`+kv+`}}`)
 			}
 		case admin && (r.URL.Path == "/v1/sys/mounts/pki" || r.URL.Path == "/v1/pki/root/generate/internal" || r.URL.Path == "/v1/pki/roles/fleetreeve" || r.URL.Path == "/v1/sys/policies/acl/fleetreeve-pki-fleetreeve"):
 			var body map[string]any
@@ -103,6 +118,77 @@ func newFakeVault(t *testing.T) (*fakeVault, *httptest.Server) {
 	}))
 	t.Cleanup(ts.Close)
 	return v, ts
+}
+
+// serveKV is the key-value engine, as far as fleetreeve uses it.
+func (v *fakeVault) serveKV(w http.ResponseWriter, r *http.Request, allowed bool) {
+	path := strings.TrimPrefix(r.URL.Path, "/v1/fleetreeve/")
+	switch {
+	case v.sealed:
+		http.Error(w, `{"errors":["Vault is sealed"]}`, 503)
+	case !allowed:
+		http.Error(w, `{"errors":["permission denied"]}`, 403)
+	case !v.kvMounted:
+		http.Error(w, `{"errors":["no handler for route"]}`, 404)
+	case path == "config":
+		fmt.Fprint(w, `{"data":{"max_versions":0}}`)
+	case strings.HasPrefix(path, "data/"):
+		name := strings.TrimPrefix(path, "data/")
+		if r.Method == http.MethodGet {
+			d, ok := v.kv[name]
+			if !ok {
+				http.Error(w, `{"errors":[]}`, 404)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"data": d, "metadata": map[string]any{"version": v.kvVersion[name]}}})
+			return
+		}
+		var body struct {
+			Data map[string]any `json:"data"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		if v.kv == nil {
+			v.kv, v.kvVersion = map[string]map[string]any{}, map[string]int{}
+		}
+		v.kv[name] = body.Data
+		v.kvVersion[name]++
+		fmt.Fprint(w, `{"data":{}}`)
+	case strings.HasPrefix(path, "metadata") && r.URL.Query().Get("list") == "true":
+		prefix := strings.TrimPrefix(strings.TrimPrefix(path, "metadata"), "/")
+		seen, keys := map[string]bool{}, []string{}
+		for name := range v.kv {
+			if !strings.HasPrefix(name, prefix) {
+				continue
+			}
+			k := strings.TrimPrefix(name, prefix)
+			if i := strings.Index(k, "/"); i >= 0 {
+				k = k[:i+1]
+			}
+			if !seen[k] {
+				seen[k] = true
+				keys = append(keys, k)
+			}
+		}
+		if len(keys) == 0 {
+			http.Error(w, `{"errors":[]}`, 404)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"keys": keys}})
+	case strings.HasPrefix(path, "metadata/"):
+		name := strings.TrimPrefix(path, "metadata/")
+		if r.Method == http.MethodDelete {
+			delete(v.kv, name)
+			w.WriteHeader(204)
+			return
+		}
+		if _, ok := v.kv[name]; !ok {
+			http.Error(w, `{"errors":[]}`, 404)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"updated_time": "2026-11-29T12:00:00.123456789Z", "current_version": v.kvVersion[name]}})
+	default:
+		http.Error(w, `{"errors":["unsupported path"]}`, 404)
+	}
 }
 
 // A host gets a certificate with its token, once; shows it from then on;
@@ -310,13 +396,13 @@ func TestVaultSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"POST sys/mounts/pki", "POST pki/root/generate/internal", "POST pki/roles/fleetreeve anytrue [example.com]", "PUT sys/policies/acl/fleetreeve-pki-fleetreeve", "POST auth/token/create-orphan"}
+	want := []string{"POST sys/mounts/pki", "POST pki/root/generate/internal", "POST pki/roles/fleetreeve anytrue [example.com]", "PUT sys/policies/acl/fleetreeve-pki-fleetreeve", "POST sys/mounts/fleetreeve", "PUT sys/policies/acl/fleetreeve-pki-fleetreeve", "POST auth/token/create-orphan"}
 	for i, w := range want {
 		if i >= len(fv.calls) || !strings.HasPrefix(fv.calls[i], w) {
 			t.Fatalf("calls:\n got %q\nwant %q", fv.calls, want)
 		}
 	}
-	if token != "s.test" || len(did) != 5 || !strings.Contains(did[0], "mounted") || !strings.Contains(did[2], "example.com") {
+	if token != "s.test" || len(did) != 7 || !strings.Contains(did[4], "key-value engine") || !strings.Contains(did[0], "mounted") || !strings.Contains(did[2], "example.com") {
 		t.Errorf("token %q, did %q", token, did)
 	}
 	// The token it made works for what the server does.
@@ -329,7 +415,7 @@ func TestVaultSetup(t *testing.T) {
 	}
 	// A second time nothing is mounted or generated again.
 	fv.mounted, fv.calls = true, nil
-	if _, did, err = admin.Setup(ctx, VaultSetup{}); err != nil || !strings.Contains(did[0], "there already") || !strings.Contains(did[1], "there already") || len(fv.calls) != 3 {
+	if _, did, err = admin.Setup(ctx, VaultSetup{}); err != nil || !strings.Contains(did[0], "there already") || !strings.Contains(did[1], "there already") || !strings.Contains(did[4], "there already") || len(fv.calls) != 4 {
 		t.Errorf("second setup: %v %q %q", err, did, fv.calls)
 	}
 	// Not with a token that may not administer Vault.

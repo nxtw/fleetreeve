@@ -32,6 +32,12 @@ type Input struct {
 	// error instead of silently doing half of it.
 	Exports   []Exported
 	NoExports bool
+	// Secrets looks up what manifests ask for with {{ secret "name" }};
+	// nil: there is nowhere to read them from, and asking is an error.
+	// SecretPlaceholders answers every such question with a stand-in
+	// instead, for checking manifests where the secrets are not.
+	Secrets            SecretFunc
+	SecretPlaceholders bool
 }
 
 // StateName is the name under which nodes keep state for a manifest: its
@@ -72,6 +78,7 @@ type compiler struct {
 	stack      []string
 	exports    []Exported // what this host exports
 	collects   []collect  // what it asked to collect, done once all is declared
+	secrets    *secretBox
 }
 
 type lateRef struct{ rel, from, to, origin string }
@@ -170,6 +177,13 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// What holds a secret is not shown, here or by the hosts that collect it.
+	c.secrets.guard(c.res)
+	for i := range c.exports {
+		if c.exports[i].Type == "file" && c.secrets.holds(c.exports[i].Attrs) {
+			c.exports[i].Attrs["sensitive"] = true
+		}
+	}
 	cat := &core.Catalog{Version: core.ProtocolVersion, Host: in.Host.Name, Name: name, Prune: in.Prune, Facts: in.Facts, Resources: c.res}
 	if len(c.used) > 0 {
 		cat.Types = c.used
@@ -191,7 +205,8 @@ func newCompiler(in Input) (*compiler, *Manifest, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	c := &compiler{in: in, invVars: in.Inventory.HostVars(in.Host), composites: map[string]*composite{}, used: map[string]*core.TypeDef{}, roles: map[string]bool{}}
+	c := &compiler{in: in, invVars: in.Inventory.HostVars(in.Host), composites: map[string]*composite{}, used: map[string]*core.TypeDef{}, roles: map[string]bool{},
+		secrets: &secretBox{lookup: in.Secrets, placeholder: in.SecretPlaceholders}}
 	if c.mods, err = loadModuleSet(abs); err != nil {
 		return nil, nil, err
 	}
@@ -316,6 +331,7 @@ func (c *compiler) data(vars map[string]any) (map[string]any, error) {
 		"facts":     c.in.Facts,
 		"host":      HostData(c.in.Host, merge(c.invVars, c.dataVars)),
 		"inventory": c.invData,
+		secretsKey:  c.secrets,
 	}
 	for pass := 0; ; pass++ {
 		data := merge(vars, reserved)

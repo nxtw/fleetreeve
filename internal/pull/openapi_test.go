@@ -31,6 +31,8 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 		"/v1/actions/results":                 {"post"},
 		"/v1/actions":                         {"get"},
 		"/v1/history":                         {"get"},
+		"/v1/secrets":                         {"get"},
+		"/v1/secrets/{name}":                  {"put", "delete"},
 		"/v1/tokens":                          {"post"},
 		"/v1/join-tokens":                     {"post"},
 		"/v1/catalog":                         {"post"},

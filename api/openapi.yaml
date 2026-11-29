@@ -239,6 +239,70 @@ paths:
                   results:
                     type: array
                     items: {$ref: "#/components/schemas/ActionResult"}
+  /v1/secrets:
+    get:
+      tags: [management]
+      summary: The names of the secrets
+      description: |
+        The secrets manifests can ask for with `{{ secret "name" }}`, and when
+        each was last set. Never a value: no request returns one. Needs the
+        `secrets` or the `admin` token.
+      security: [{secrets: []}, {admin: []}]
+      responses:
+        "200":
+          description: The list, or why there is none.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  available: {type: boolean, description: This server has a Vault with a place for secrets.}
+                  reason: {type: string, description: "What is missing, when available is false."}
+                  secrets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        updated: {type: string, format: date-time}
+                        version: {type: integer, description: How often it was set.}
+        "401": {description: Not the secrets or admin token.}
+  /v1/secrets/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: "Words of letters, digits, `_`, `.` and `-`, separated by `/`."
+        schema: {type: string}
+    put:
+      tags: [management]
+      summary: Set a secret
+      description: Makes it, or replaces its value. Needs the `secrets` or the `admin` token.
+      security: [{secrets: []}, {admin: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: {type: string}
+                by: {type: string, description: "Who asked, for the log."}
+      responses:
+        "200": {description: Set.}
+        "400": {description: A name that cannot be one, or an empty value.}
+        "401": {description: Not the secrets or admin token.}
+        "409": {description: This server has no Vault, or Vault has no place for secrets yet.}
+    delete:
+      tags: [management]
+      summary: Remove a secret
+      description: With its earlier values. Needs the `secrets` or the `admin` token.
+      security: [{secrets: []}, {admin: []}]
+      responses:
+        "204": {description: Removed.}
+        "401": {description: Not the secrets or admin token.}
+        "404": {description: There is no such secret.}
   /v1/history:
     get:
       tags: [management]
@@ -510,6 +574,7 @@ components:
     read: {type: http, scheme: bearer, description: "`fleetreeve token -api read`"}
     operator: {type: http, scheme: bearer, description: "`fleetreeve token -api operator` (the admin token works too)"}
     exec: {type: http, scheme: bearer, description: "`fleetreeve token -api exec`: may also run shell commands on hosts, as root"}
+    secrets: {type: http, scheme: bearer, description: "`fleetreeve token -api secrets`: may name, set and remove secrets, and nothing else"}
     admin: {type: http, scheme: bearer, description: "`fleetreeve token -api admin`"}
     node: {type: http, scheme: bearer, description: "A host's own token."}
     join: {type: http, scheme: bearer, description: "A join token."}
