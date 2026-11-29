@@ -118,6 +118,7 @@ func Load(name string) (*File, error) {
 	if f.Resources == nil {
 		f.Resources = map[string]*Entry{}
 	}
+	f.Name = name // the file's name says whose it is, also after it was moved
 	return f, nil
 }
 

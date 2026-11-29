@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/nxtw/fleetreeve/internal/compile"
+	"github.com/nxtw/fleetreeve/internal/core"
 )
 
 const renameInv = `# The hosts.
@@ -134,5 +136,67 @@ func TestHostsWhileRenaming(t *testing.T) {
 	}
 	if _, _, err := (&options{inventory: inv}).hosts(); err == nil {
 		t.Fatal("every host during a rename")
+	}
+}
+
+// A renamed host keeps what it knows: its state and kept versions move to
+// the new name, state already there under the new name wins, and nothing
+// is left under the old one. A name that could not be a state name is
+// not put in a command.
+func TestRenameCarriesState(t *testing.T) {
+	cat := carryState(&core.Catalog{Resources: []*core.Resource{{Type: "file", Title: "/x"}}}, "web1", "web1.example.com")
+	if len(cat.Resources) != 2 || cat.Resources[0].Type != "exec" {
+		t.Fatalf("catalog: %+v", cat.Resources)
+	}
+	for _, bad := range []string{"web1'; reboot #", "web 1", "", "web1.example.com"} {
+		if c := carryState(&core.Catalog{}, bad, "web1.example.com"); len(c.Resources) != 0 {
+			t.Errorf("from %q: %+v", bad, c.Resources[0].Attrs)
+		}
+	}
+	dir := t.TempDir()
+	in := func(s any) string {
+		return strings.ReplaceAll(s.(string), "/var/lib/fleetreeve/state", dir)
+	}
+	command, unless := in(cat.Resources[0].Attrs["command"]), in(cat.Resources[0].Attrs["unless"])
+	sh := func(script string) error { return exec.Command("sh", "-c", script).Run() }
+	if sh(unless) != nil {
+		t.Fatal("with nothing to carry, the command would still run")
+	}
+	write := func(name, body string) {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(body), 0o600)
+	}
+	write("site@web1.json", "old site")
+	write("site@web1.json.lock", "")
+	write("other@web1.json", "old other")
+	write("other@web1.example.com.json", "new other")
+	write("site@web10.json", "another host")
+	write("versions/site@web1/abc/1", "a version")
+	write("versions/site@web10/abc/1", "another host's")
+	if sh(unless) == nil {
+		t.Fatal("with state to carry, the command would not run")
+	}
+	if err := sh(command); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"site@web1.example.com.json":           "old site",
+		"other@web1.example.com.json":          "new other",
+		"site@web10.json":                      "another host",
+		"versions/site@web1.example.com/abc/1": "a version",
+		"versions/site@web10/abc/1":            "another host's",
+	} {
+		if b, _ := os.ReadFile(filepath.Join(dir, name)); string(b) != want {
+			t.Errorf("%s: %q, expected %q", name, b, want)
+		}
+	}
+	for _, gone := range []string{"site@web1.json", "site@web1.json.lock", "other@web1.json", "versions/site@web1"} {
+		if _, err := os.Stat(filepath.Join(dir, gone)); err == nil {
+			t.Errorf("%s is still there", gone)
+		}
+	}
+	if sh(unless) != nil {
+		t.Fatal("after carrying, the command would run again")
 	}
 }
