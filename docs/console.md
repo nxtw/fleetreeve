@@ -50,14 +50,28 @@ accounts in the console itself. `add` on an existing name sets a new
 password and keeps the role; pipe a password in to choose your own
 (`echo "$PW" | fleetreeve user add ann -users …`, at least 12 characters).
 
+A password that `add` generates has to be replaced by its owner at the
+first sign-in, as described below; `fleetreeve user list` marks such
+accounts. One you pipe in is taken to be the owner's own choice; add
+`-must-change` when it is not - when you are setting a starting password
+for someone else. There is no account that exists by default and no
+password that is the same on every installation: `fleetreeve setup` makes
+the first administrator, with a generated password that also has to be
+replaced at the first sign-in.
+
 **In the console.** Once there is one admin (made with
 `fleetreeve user add <name> -role admin`), the rest can be done from the
 browser. Admins get an *Accounts* entry: add an account, change a role,
 reset a password, remove an account. Everyone gets *Change password*.
 
 - An admin never chooses someone's password: a new or reset account gets a
-  generated one, shown once to the admin to pass on; its owner replaces it
-  under *Change password*.
+  generated one, shown once to the admin to pass on.
+- **A password that was given has to be replaced at the first sign-in.**
+  The console then shows one thing, the form to choose a password, and
+  answers the account nothing else until that is done - not from the page
+  and not from anywhere else, whatever the account's role. The given
+  password has been seen by whoever passed it on; the account's own has
+  not. The list of accounts shows who has yet to do this.
 - Changing a role, resetting a password or removing an account signs that
   person out everywhere. Changing your own password signs out your other
   devices, not the one you did it on.

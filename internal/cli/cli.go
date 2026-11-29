@@ -90,7 +90,9 @@ Pull mode (optional; nodes fetch their own catalog instead of being pushed to):
   fleetreeve dashboard -server <url> [options]   Web console for a fleetreeve server;
                                         -demo shows generated data instead
   fleetreeve user add|role|rm|list [name] -users <file> [-role viewer|operator|admin]
-                                        Accounts for the web console
+                                        Accounts for the web console. A generated password has to
+                                        be replaced at the first sign-in; -must-change asks the
+                                        same of one you pipe in
   fleetreeve version
 
 Options:
@@ -198,6 +200,7 @@ type options struct {
 	demo                                         bool
 	users                                        string
 	role                                         string
+	mustChange                                   bool // user add: the password has to be replaced at the first sign-in
 	poll                                         string
 	modVersion                                   string
 	modPath                                      string
@@ -291,6 +294,7 @@ func parse(cmd string, args []string) (*options, error) {
 	fs.BoolVar(&o.demo, "demo", false, "")
 	fs.StringVar(&o.users, "users", "", "")
 	fs.StringVar(&o.role, "role", "", "")
+	fs.BoolVar(&o.mustChange, "must-change", false, "")
 	fs.StringVar(&o.poll, "poll", "", "")
 	fs.StringVar(&o.modVersion, "version", "", "")
 	fs.StringVar(&o.modPath, "path", "", "")

@@ -48,6 +48,10 @@ type User struct {
 	Name string `yaml:"-"`
 	Role string `yaml:"role"`
 	Hash string `yaml:"password"`
+	// MustChange: the password was made for the account by someone or
+	// something else - generated, or reset - and has to be replaced by
+	// its owner before the account can do anything in the console.
+	MustChange bool `yaml:"must_change,omitempty"`
 }
 
 var userName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -304,10 +308,12 @@ func (a *Accounts) Session(token string) (User, bool) {
 		return User{}, false
 	}
 	// A changed users file may have removed or demoted this account.
-	if u, known := a.lookup(s.user.Name); !known || u.Role != s.user.Role {
+	u, known := a.lookup(s.user.Name)
+	if !known || u.Role != s.user.Role {
 		delete(a.sessions, token)
 		return User{}, false
 	}
+	s.user.MustChange = u.MustChange // as it is now, not as it was at sign-in
 	return s.user, true
 }
 
@@ -317,6 +323,8 @@ func (a *Accounts) Session(token string) (User, bool) {
 type Account struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
+	// MustChange: its owner has not replaced the password it was given yet.
+	MustChange bool `json:"must_change,omitempty"`
 	// Fixed accounts come from the environment (FLEETREEVE_DASHBOARD_AUTH) and
 	// cannot be changed here.
 	Fixed bool `json:"fixed,omitempty"`
@@ -374,7 +382,7 @@ func (a *Accounts) List() []Account {
 	a.lookup("") // pick up changes made on disk
 	var out []Account
 	for _, u := range SortedUsers(a.users) {
-		out = append(out, Account{Name: u.Name, Role: u.Role})
+		out = append(out, Account{Name: u.Name, Role: u.Role, MustChange: u.MustChange})
 	}
 	if a.static != nil {
 		if _, shadowed := a.users[a.static.Name]; !shadowed {
@@ -402,7 +410,7 @@ func (a *Accounts) Add(name, role string) (string, error) {
 		return "", fmt.Errorf("there already is an account called %s", name)
 	}
 	password := GeneratePassword()
-	users[name] = User{Name: name, Role: role, Hash: HashPassword(password)}
+	users[name] = User{Name: name, Role: role, Hash: HashPassword(password), MustChange: true}
 	return password, a.commit(users)
 }
 
@@ -441,7 +449,7 @@ func (a *Accounts) ResetPassword(name string) (string, error) {
 		return "", fmt.Errorf("there is no account called %s that can be changed here", name)
 	}
 	password := GeneratePassword()
-	u.Hash = HashPassword(password)
+	u.Hash, u.MustChange = HashPassword(password), true
 	users[name] = u
 	return password, a.commit(users, name)
 }
@@ -485,7 +493,7 @@ func (a *Accounts) ChangePassword(name, current, next, keep string) error {
 	case next == current:
 		return fmt.Errorf("the new password is the same as the current one")
 	}
-	u.Hash = HashPassword(next)
+	u.Hash, u.MustChange = HashPassword(next), false
 	users[name] = u
 	kept, had := a.sessions[keep]
 	if err := a.commit(users, name); err != nil {
