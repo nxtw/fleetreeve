@@ -32,7 +32,7 @@ import (
 
 // pathSettings are options whose value is a file or directory.
 var pathSettings = map[string]bool{
-	"i": true, "secret-file": true, "ca": true, "rpm": true, "report": true, "reports": true,
+	"i": true, "secret-file": true, "ca": true, "rpm": true, "report": true, "reports": true, "exports": true,
 	"token-file": true, "tls-cert": true, "tls-key": true, "facts": true, "hosts": true, "actions": true, "users": true,
 }
 

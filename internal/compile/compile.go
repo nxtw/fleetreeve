@@ -26,6 +26,12 @@ type Input struct {
 	Facts     map[string]any
 	Extra     map[string]any // command-line variables, highest precedence
 	Prune     bool
+	// Exports are the resources other hosts exported (see exports.go), for
+	// this host to collect. NoExports says there is nowhere to keep
+	// exported resources: a manifest that exports or collects is then an
+	// error instead of silently doing half of it.
+	Exports   []Exported
+	NoExports bool
 }
 
 // StateName is the name under which nodes keep state for a manifest: its
@@ -64,22 +70,44 @@ type compiler struct {
 	res        []*core.Resource
 	late       []lateRef // before/subscribe, resolved once all resources exist
 	stack      []string
+	exports    []Exported // what this host exports
+	collects   []collect  // what it asked to collect, done once all is declared
 }
 
 type lateRef struct{ rel, from, to, origin string }
 
 // Compile builds and validates the catalog for one host.
 func Compile(in Input) (*core.Catalog, error) {
+	cat, _, err := CompileExports(in)
+	return cat, err
+}
+
+// CompileExports is Compile, and also returns what the host exports for
+// other hosts to collect.
+func CompileExports(in Input) (*core.Catalog, []Exported, error) {
+	cat, exports, err := compileOne(in)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cat, exports, nil
+}
+
+func compileOne(in Input) (*core.Catalog, []Exported, error) {
 	// Facts and -e values arrive as JSON, where every number is a float.
 	// Whole numbers become ints so `gt .facts.cpu.count 4` compares cleanly.
 	in.Facts, _ = wholeNumbers(in.Facts).(map[string]any)
 	in.Extra, _ = wholeNumbers(in.Extra).(map[string]any)
 	c, _, err := newCompiler(in)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := c.manifest(in.Manifest, nil, nil); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	// Collected resources come last: by now the host's own exports are
+	// known too, wherever in the manifests they were declared.
+	if err := c.collectAll(); err != nil {
+		return nil, nil, err
 	}
 	// References to a use of a composite type mean everything it is made of.
 	for _, r := range c.res {
@@ -88,7 +116,7 @@ func Compile(in Input) (*core.Catalog, error) {
 	byID := map[string]*core.Resource{}
 	for _, r := range c.res {
 		if prev, dup := byID[r.ID()]; dup {
-			return nil, fmt.Errorf("%s: duplicate resource %s (already declared at %s)", r.Origin, r.ID(), prev.Origin)
+			return nil, nil, fmt.Errorf("%s: duplicate resource %s (already declared at %s)", r.Origin, r.ID(), prev.Origin)
 		}
 		byID[r.ID()] = r
 	}
@@ -96,7 +124,7 @@ func Compile(in Input) (*core.Catalog, error) {
 		t, _ := core.Lookup(r.Type)
 		if ct, ok := t.(core.Conflicter); ok {
 			if err := ct.Conflicts(r, func(id string) *core.Resource { return byID[id] }); err != nil {
-				return nil, fmt.Errorf("%s: %s: %v", r.Origin, r.ID(), err)
+				return nil, nil, fmt.Errorf("%s: %s: %v", r.Origin, r.ID(), err)
 			}
 		}
 	}
@@ -127,7 +155,7 @@ func Compile(in Input) (*core.Catalog, error) {
 				for id := range byID {
 					ids = append(ids, id)
 				}
-				return nil, fmt.Errorf("%s: %s: %s references %s, which is not declared%s", l.origin, l.from, l.rel, l.to, core.Suggest(l.to, ids))
+				return nil, nil, fmt.Errorf("%s: %s: %s references %s, which is not declared%s", l.origin, l.from, l.rel, l.to, core.Suggest(l.to, ids))
 			}
 			for _, from := range c.members(l.from) {
 				if l.rel == "before" {
@@ -140,16 +168,16 @@ func Compile(in Input) (*core.Catalog, error) {
 	}
 	name, err := StateName(in.Manifest)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cat := &core.Catalog{Version: core.ProtocolVersion, Host: in.Host.Name, Name: name, Prune: in.Prune, Facts: in.Facts, Resources: c.res}
 	if len(c.used) > 0 {
 		cat.Types = c.used
 	}
 	if _, err := cat.Graph(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return cat, nil
+	return cat, c.exports, nil
 }
 
 // newCompiler prepares a compilation: the host's inventory variables and
@@ -310,6 +338,11 @@ func (c *compiler) decl(m *Manifest, d *Decl, data map[string]any) error {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s: %s", origin, d.Type, fmt.Sprintf(format, args...))
 	}
+	// `collect: <type>` is no resource: it asks for the resources of that
+	// type that hosts exported.
+	if d.Type == "collect" {
+		return c.wantCollected(m, d, data, origin)
+	}
 	// A composite type from a module is expanded here; every other type
 	// (built in, or a module's script type) is known to the registry.
 	comp := c.mods.types[d.Type]
@@ -374,49 +407,72 @@ func (c *compiler) decl(m *Manifest, d *Decl, data map[string]any) error {
 			if err != nil {
 				return fail("title: %v", err)
 			}
-			if comp != nil {
-				if err := c.expand(comp, title, attrs.(map[string]any), rels, d.Meta["rollback"], scope, origin); err != nil {
+			if tag, exported, err := exportTag(d, scope); err != nil {
+				return fail("export: %v", err)
+			} else if exported {
+				if err := c.export(m, d, tag, title, attrs.(map[string]any), rels, scope, origin); err != nil {
 					return err
 				}
 				continue
 			}
-			r := &core.Resource{
-				Type: d.Type, Title: title, Origin: origin,
-				Attrs:   merge(attrs.(map[string]any)), // copy: one map per resource
-				Require: append([]string(nil), rels["require"]...),
-				Notify:  append([]string(nil), rels["notify"]...),
-			}
-			if err := core.Normalize(r); err != nil {
-				return fmt.Errorf("%s: %s: %v", origin, r.ID(), err)
-			}
-			t, _ := core.Lookup(r.Type)
+			var rollback any
 			if rb, set := d.Meta["rollback"]; set {
-				v, err := renderAny(rb, scope)
-				if err != nil {
+				if rollback, err = renderAny(rb, scope); err != nil {
 					return fail("rollback: %v", err)
 				}
-				if r.Rollback = truthy(v); r.Rollback {
-					if _, can := t.(core.Undoer); !can {
-						return fmt.Errorf("%s: %s: rollback is not possible for %s resources (it is for file, line, package and service)", origin, r.ID(), r.Type)
-					}
-				}
 			}
-			if tc, ok := t.(core.Compiler); ok {
-				if err := tc.Compile(r, compileCtx{filepath.Dir(m.Path), scope}); err != nil {
-					return fmt.Errorf("%s: %s: %v", origin, r.ID(), err)
-				}
+			if err := c.emit(d.Type, title, attrs.(map[string]any), rels, rollback, scope, origin, filepath.Dir(m.Path)); err != nil {
+				return err
 			}
-			for _, rel := range []string{"before", "subscribe"} {
-				for _, ref := range rels[rel] {
-					c.late = append(c.late, lateRef{rel, r.ID(), ref, origin})
-				}
-			}
-			if mt := c.mods.types[r.Type]; mt != nil && mt.Script != nil {
-				c.used[r.Type] = mt.Script // its script goes along in the catalog
-			}
-			c.res = append(c.res, r)
 		}
 	}
+	return nil
+}
+
+// emit adds one resource to the catalog: a use of a composite type is
+// expanded into what it is made of, anything else is checked and added.
+// Its attributes are taken as they are - rendering is done by the caller,
+// or was done by the host that exported the resource. rollback is the
+// value of that metaparameter, nil when it is not set.
+func (c *compiler) emit(typ, title string, attrs map[string]any, rels map[string][]string, rollback any, scope map[string]any, origin, dir string) error {
+	comp := c.mods.types[typ]
+	if comp != nil && comp.Script != nil {
+		comp = nil
+	}
+	if comp != nil {
+		return c.expand(comp, title, attrs, rels, rollback, scope, origin)
+	}
+	r := &core.Resource{
+		Type: typ, Title: title, Origin: origin,
+		Attrs:   merge(attrs), // copy: one map per resource
+		Require: append([]string(nil), rels["require"]...),
+		Notify:  append([]string(nil), rels["notify"]...),
+	}
+	if err := core.Normalize(r); err != nil {
+		return fmt.Errorf("%s: %s: %v", origin, r.ID(), err)
+	}
+	t, _ := core.Lookup(r.Type)
+	if rollback != nil {
+		if r.Rollback = truthy(rollback); r.Rollback {
+			if _, can := t.(core.Undoer); !can {
+				return fmt.Errorf("%s: %s: rollback is not possible for %s resources (it is for file, line, package and service)", origin, r.ID(), r.Type)
+			}
+		}
+	}
+	if tc, ok := t.(core.Compiler); ok {
+		if err := tc.Compile(r, compileCtx{dir, scope}); err != nil {
+			return fmt.Errorf("%s: %s: %v", origin, r.ID(), err)
+		}
+	}
+	for _, rel := range []string{"before", "subscribe"} {
+		for _, ref := range rels[rel] {
+			c.late = append(c.late, lateRef{rel, r.ID(), ref, origin})
+		}
+	}
+	if mt := c.mods.types[r.Type]; mt != nil && mt.Script != nil {
+		c.used[r.Type] = mt.Script // its script goes along in the catalog
+	}
+	c.res = append(c.res, r)
 	return nil
 }
 

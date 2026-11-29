@@ -4,6 +4,19 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## Unreleased
+
+- **New: exported resources.** A resource with `export:` is not applied on
+  the host that declares it but offered to the others, and `collect:`
+  takes in what was offered - every web server a line in the load
+  balancer's configuration, every host a target for the monitoring
+  server, without a list kept by hand. Filter by tag and by the
+  exporting host (`where:`); a host that leaves the inventory takes its
+  exports with it. A server keeps them next to its reports with nothing
+  to set up, `plan` and `apply` on the server's machine see the same,
+  and `validate` checks collected resources before any host has run. See
+  [Exported resources](docs/exported-resources.md).
+
 ## 0.1.5
 
 - **Fixed: a server with Vault did not come back after its machine had

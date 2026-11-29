@@ -1,0 +1,180 @@
+# Exported resources
+
+Sometimes what one host needs depends on which other hosts there are. A
+load balancer needs a line for every web server. A monitoring server
+needs to know every host. A backup server needs to let every client in.
+You could keep those lists by hand, in data. Exported resources let the
+hosts keep them for you: each host says what it has to say, and the hosts
+that care take it in.
+
+```yaml
+# site.yaml
+resources:
+  # On every web server: "I am a backend". Not applied there - offered.
+  - line: "backend {{ .host.name }}"
+    path: /etc/haproxy/backends.list
+    line: "server {{ .host.name }} {{ .host.address }}:8080 check"
+    export: backends
+    when: host.groups has "web"
+
+  # On the load balancer: every backend that was offered.
+  - collect: line
+    tag: backends
+    notify: service[haproxy]
+    when: host.groups has "lb"
+```
+
+Add a web server to the inventory, and at its first run it exports its
+line; at the load balancer's next run after that the line is in
+`backends.list` and haproxy is reloaded. Nobody edited a list.
+
+## Exporting
+
+Any resource can be exported, by giving it `export:`.
+
+| | |
+| --- | --- |
+| `export: backends` | exported with the tag `backends`. A tag is one word of your choosing; it is what collectors ask for |
+| `export: true` | exported without a tag |
+
+An exported resource is **worked out on the host that declares it**, with
+that host's variables and facts, and then set aside instead of applied.
+What travels is the finished resource: a `template:` or `source:` has
+been read and has become content.
+
+- `when` and `each` work as on any resource, and decide what a host
+  exports.
+- `require`, `before`, `notify`, `subscribe` and `rollback` are refused on
+  an exported resource: it is not applied there, so there is nothing for
+  them to refer to. They go on the `collect`.
+- **Give exported resources a title that differs per host**: put
+  `{{ .host.name }}` in it. Two hosts exporting a resource with the same
+  type and title cannot both be collected by one host, and that host's
+  compilation fails saying so.
+- A use of a module's composite type can be exported too. It travels as
+  its parameters and becomes its resources on the host that collects it,
+  which therefore needs the module as well - as it does, in one project.
+
+## Collecting
+
+`collect:` names a resource type, or a list of them, and takes in what was
+exported of it.
+
+```yaml
+  - collect: [line, file]
+    tag: backends                               # only what was exported with this tag
+    where: exporter.groups has "web"            # only from these hosts
+    require: package[haproxy]
+    notify: service[haproxy]
+```
+
+| | |
+| --- | --- |
+| `tag` | only resources exported with this tag. Without it: every exported resource of the type, tagged or not |
+| `where` | a [condition](manifests.md#conditions) about the host a resource comes from: `exporter.name`, `exporter.groups`, `exporter.address`, next to everything a condition can see of the collecting host |
+| `require`, `before`, `notify`, `subscribe`, `rollback` | apply to every resource taken in |
+| `when` | whether this host collects at all |
+
+- Collected resources are in the catalog like any other: a plan shows
+  them, and they are applied, reported and tracked. Each knows the host
+  and the line of the manifest it came from, which is what an error
+  about one names.
+- **A host collects its own exports too**, unless told otherwise:
+  `where: exporter.name != host.name`.
+- A collected resource and one declared on the collecting host itself
+  with the same type and title is a duplicate, and an error.
+
+## When it takes effect
+
+What a host exports is known **from the moment its catalog is compiled**,
+which is at its run. So:
+
+- a new export reaches the hosts that collect it at their next run after
+  the exporter's;
+- a host that has never run has exported nothing yet;
+- a change in what a host exports follows the same way.
+
+With hosts running every half hour, a new backend is in the load balancer
+within the hour. To have it sooner, run the exporter and then the
+collector by hand (or *Run now* in the console).
+
+## When a host goes away
+
+A host that is taken out of the inventory **takes its exports with it at
+once**: the next compilation of any other host no longer sees them. No
+cleaning up, and no dead backends left in a list because someone forgot.
+The same goes for a resource a host stops exporting, from that host's
+next run.
+
+What then happens on the collecting hosts is what happens to any
+resource that leaves a catalog (see
+[State and rollback](state-and-rollback.md)): what fleetreeve created
+there is removed, and what it only changed is left as it is and no longer
+tracked. In practice:
+
+- a collected **file** that fleetreeve created is removed;
+- a collected **line** stays in its file.
+
+So for a list that must also shrink, export **one file per host** into a
+directory, rather than lines into one file:
+
+```yaml
+  - file: "/etc/prometheus/targets.d/{{ .host.name }}.yaml"
+    content: "- targets: ['{{ .host.address }}:9100']\n"
+    export: prometheus
+```
+
+## Where they are kept
+
+Exported resources are kept between runs in a directory, one file per
+host.
+
+- **A server** keeps them next to its reports
+  (`/var/lib/fleetreeve-server/exports` after `fleetreeve setup`), by
+  itself; `serve -exports <dir>` names another place.
+- **`fleetreeve plan` and `apply`** on the server's machine use the
+  server's directory, found next to the secret they are pointed at, so
+  that a plan shows what the server would serve. Elsewhere, give
+  `-exports <dir>` (or `exports:` in `.fleetreeve.yaml`). `apply` records
+  what a host exports; `plan` does not - a dry run tells nobody.
+- **`fleetreeve validate`** needs no directory: it compiles every host,
+  takes what they export, and compiles them again with it, so a mistake
+  in a collected resource shows before any host has run.
+
+A manifest that exports or collects where there is nowhere to keep
+exported resources is an error, not a silent no-op.
+
+The directory is readable by its owner only: an exported resource may
+hold what a catalog holds, a password in a file's content for instance.
+
+## Things to know
+
+- **Whatever a host exports is applied, as root, on the hosts that
+  collect it.** That is the point, and it is why exports are only ever
+  made by your manifests, compiled on the server - a host cannot hand in
+  a resource of its own making. But a host does supply its **facts**, and
+  facts can be made up by whoever controls the host. An exported resource
+  built from `facts.…` carries that host's word into other hosts. Build
+  exports from the inventory - `host.name`, `host.address`, group
+  membership, your data - and use facts in them only where a wrong value
+  could do no harm.
+- A host that controls its facts could also export a title another host
+  uses, to make the collectors fail to compile. Titles from `host.name`
+  cannot clash.
+- Collecting is by type and tag, not by content: be as specific with tags
+  as you would be with names.
+- Exported resources are not a message bus. For a value one host should
+  simply know about another - an address, a port - the
+  [inventory](inventory.md) and `inventory.hosts` in a template are
+  simpler.
+
+## Coming from Puppet
+
+| Puppet | fleetreeve |
+| --- | --- |
+| `@@file { ... }` | the resource, with `export: true` |
+| `tag => 'backends'` on it | `export: backends` |
+| `File <<| tag == 'backends' |>>` | `collect: file` with `tag: backends` |
+| a query on other attributes | `where:`, about the exporting host |
+| PuppetDB | a directory of files on the server |
+| a decommissioned node's exports linger until `puppet node deactivate` | gone when the host leaves the inventory |
