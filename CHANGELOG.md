@@ -4,7 +4,7 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
-## Unreleased
+## 0.1.7
 
 - **A console password that was given has to be replaced at the first
   sign-in.** An account made with a generated password - by
