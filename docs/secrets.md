@@ -36,7 +36,13 @@ and in a condition: `when: secret("feature/flag") == "on"`.
 - **What holds a secret is not shown.** A `file` whose content contains
   one is treated as `sensitive: true` whether or not the manifest says
   so: no diff of it in a dry run, in reports, in the console or in the
-  history.
+  history. And whatever else a run reports - the error of a command that
+  failed, a change line - has `(secret)` where a secret's value would
+  have been: the host replaces it before the report leaves it.
+- **A secret cannot be in a resource's title.** The title is the
+  resource's name in every report and log and cannot be hidden, so such
+  a manifest does not compile. Give the resource a title of its own and
+  put the secret in an attribute (`command:`, `content:`).
 - **A value goes in and does not come out.** The console and
   `fleetreeve secret` can name secrets, set them and remove them. Neither
   can show one, because the server's API has no request that returns a
@@ -138,9 +144,14 @@ go, which is enough to check a manifest - on a laptop, or in CI.
   Without one, the field is `value`, which is what the console and
   `fleetreeve secret set` write. Setting a value keeps the other fields.
 - **Where a secret ends up is where you put it.** In a `file`, set a
-  `mode` that fits. In the `command` of an `exec` it is visible to other
-  processes while the command runs, and can show in the command's
-  output: have the command read it from a file instead.
+  `mode` that fits. In the `command` of an `exec` it is kept out of
+  fleetreeve's reports, but it is visible to other processes on the host
+  while the command runs: have the command read it from a file instead.
+- **Values shorter than four characters are not masked** or marked:
+  they would be found in every other word. A secret that short is not one.
+- **A host on an older fleetreeve** (before this feature) does not mask
+  what it reports. Hosts installed from a package upgrade themselves at
+  their next run.
 - **A host keeps its last catalog** (readable by root only) so that it
   can go on when the server is away. The secrets in it are the host's own.
 - **Vault sealed or away:** catalogs that ask for a secret cannot be
@@ -154,5 +165,5 @@ go, which is enough to check a manifest - on a laptop, or in CI.
 - **Backup:** the secrets are in Vault's data
   (`/var/lib/fleetreeve-server/vault` when fleetreeve runs it). Without
   that directory and the unseal key there are no secrets.
-- A value with `{{` in it is not safe in a variable, which is rendered
-  until it stops changing; ask for such a secret directly where it is used.
+- **A secret's value is text, whatever is in it.** One that holds
+  `{{ ... }}` is passed on as it is and never read as a template.

@@ -3,6 +3,7 @@ package compile
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 
@@ -110,14 +111,40 @@ func (b *secretBox) holds(v any) bool {
 }
 
 // guard marks what holds a secret: a file's content is then never shown,
-// whether or not the manifest thought of saying so.
-func (b *secretBox) guard(res []*core.Resource) {
+// whether or not the manifest thought of saying so. A title cannot be
+// hidden - it is the resource's name in every report, log and console -
+// so a secret in one is refused.
+func (b *secretBox) guard(res []*core.Resource) error {
 	if b == nil || len(b.values) == 0 {
-		return
+		return nil
 	}
 	for _, r := range res {
+		if b.holds(r.Title) {
+			return fmt.Errorf("%s: the title of this %s holds a secret; a title is shown everywhere and cannot be hidden. Give it a title of its own and put the secret in an attribute", r.Origin, r.Type)
+		}
 		if r.Type == "file" && !r.Bool("sensitive") && b.holds(map[string]any(r.Attrs)) {
 			r.Attrs["sensitive"] = true
 		}
 	}
+	return nil
+}
+
+// mask lists the values handed out, longest first, for the catalog: the
+// host that runs it replaces them in whatever the run reports (an error
+// that quotes a command, a change line) before that leaves the host.
+func (b *secretBox) mask() []string {
+	if b == nil || len(b.values) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(b.values))
+	for v := range b.values {
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i]) != len(out[j]) {
+			return len(out[i]) > len(out[j])
+		}
+		return out[i] < out[j]
+	})
+	return out
 }

@@ -25,6 +25,22 @@ minor version may change behaviour, and this file says where.
   console says what is missing.
 - `fleetreeve validate` and `graph` put a stand-in where a secret would
   go, so manifests can be checked where Vault is not.
+- A run's reports have `(secret)` where a secret's value would have
+  shown - in the error of a failed command, for one. A secret in a
+  resource's title is refused when compiling.
+- **Security: what a host reports about itself could be evaluated as a
+  template by the server.** Variables were rendered until they stopped
+  changing, so a variable that used a fact - `"Welcome to
+  {{ .facts.hostname }}"` - was rendered once more with the fact's text
+  in it; the same went for parameters given to an include. A host that
+  sent `{{ env "NAME" }}` as a fact could so read an environment variable
+  of the server (or of the controller compiling for it), and with secrets
+  it could have asked for any of them. Affected: every earlier version,
+  for manifests that put a fact in a variable or an include parameter.
+  Variables are now rendered from what was written, never from what a
+  rendering produced, so a fact, a secret or a parameter is text whatever
+  it holds. Nothing changes for manifests - except that a literal `{{`
+  can now be carried in a variable.
 
 ## 0.1.9
 

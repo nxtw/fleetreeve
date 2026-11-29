@@ -178,13 +178,18 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 		return nil, nil, err
 	}
 	// What holds a secret is not shown, here or by the hosts that collect it.
-	c.secrets.guard(c.res)
+	if err := c.secrets.guard(c.res); err != nil {
+		return nil, nil, err
+	}
 	for i := range c.exports {
+		if c.secrets.holds(c.exports[i].Title) {
+			return nil, nil, fmt.Errorf("%s: the title of an exported %s holds a secret; a title is shown everywhere and cannot be hidden", c.exports[i].Origin, c.exports[i].Type)
+		}
 		if c.exports[i].Type == "file" && c.secrets.holds(c.exports[i].Attrs) {
 			c.exports[i].Attrs["sensitive"] = true
 		}
 	}
-	cat := &core.Catalog{Version: core.ProtocolVersion, Host: in.Host.Name, Name: name, Prune: in.Prune, Facts: in.Facts, Resources: c.res}
+	cat := &core.Catalog{Version: core.ProtocolVersion, Host: in.Host.Name, Name: name, Prune: in.Prune, Facts: in.Facts, Resources: c.res, Mask: c.secrets.mask()}
 	if len(c.used) > 0 {
 		cat.Types = c.used
 	}
@@ -263,7 +268,16 @@ func (c *compiler) manifestWith(path string, outerDefaults, params, base map[str
 	m = &Manifest{Path: path, Vars: m.Vars, Includes: m.Includes, Resources: m.Resources}
 	defaults := merge(base, m.Vars, outerDefaults)
 	vars := merge(defaults, c.invVars, c.dataVars, params, c.in.Extra)
-	data, err := c.data(vars)
+	// Include parameters were worked out where the include was written.
+	// They are values now, not templates: what they hold - a fact, say -
+	// is never read as a template again.
+	final := map[string]bool{}
+	for k := range params {
+		if _, overridden := c.in.Extra[k]; !overridden {
+			final[k] = true
+		}
+	}
+	data, err := c.data(vars, final)
 	if err != nil {
 		return fmt.Errorf("%s: vars: %v", path, err)
 	}
@@ -325,19 +339,35 @@ func (c *compiler) manifestWith(path string, outerDefaults, params, base map[str
 
 // data builds the template context: variables at the top level, plus the
 // reserved keys facts, host and inventory. Variables may reference each
-// other, so they are expanded until they stop changing.
-func (c *compiler) data(vars map[string]any) (map[string]any, error) {
+// other, so they are worked out until they stop changing.
+//
+// Every pass renders the variables as they were written, against the
+// values of the pass before. What a template produced is a value and is
+// never parsed as a template itself: a fact (which is whatever the host
+// says it is) or a secret that happens to hold "{{ ... }}" stays text,
+// and cannot have the server evaluate anything. final names variables
+// that are values already and are taken as they are.
+func (c *compiler) data(vars map[string]any, final map[string]bool) (map[string]any, error) {
 	reserved := map[string]any{
 		"facts":     c.in.Facts,
 		"host":      HostData(c.in.Host, merge(c.invVars, c.dataVars)),
 		"inventory": c.invData,
 		secretsKey:  c.secrets,
 	}
+	written := vars
 	for pass := 0; ; pass++ {
 		data := merge(vars, reserved)
-		next, err := renderAny(vars, data)
-		if err != nil {
-			return nil, err
+		next := make(map[string]any, len(written))
+		for k, v := range written {
+			if final[k] {
+				next[k] = v
+				continue
+			}
+			r, err := renderAny(v, data)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %v", k, err)
+			}
+			next[k] = r
 		}
 		if reflect.DeepEqual(next, vars) {
 			return data, nil
@@ -345,7 +375,7 @@ func (c *compiler) data(vars map[string]any) (map[string]any, error) {
 		if pass == 8 {
 			return nil, fmt.Errorf("variables reference each other in a loop")
 		}
-		vars = next.(map[string]any)
+		vars = next
 	}
 }
 

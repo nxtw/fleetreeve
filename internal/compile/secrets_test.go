@@ -111,3 +111,121 @@ func TestSecretNames(t *testing.T) {
 		t.Errorf("a bad name: %v", err)
 	}
 }
+
+// What a host says about itself is text. A fact that holds a template
+// must not be evaluated by the server - not through a variable that
+// uses the fact, and not through a parameter of an include - or a host
+// could have any secret (or anything else a template can reach) sent to it.
+func TestFactsAreNeverTemplates(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "site.yaml"), []byte(`name: site
+vars:
+  greeting: "Welcome to {{ .facts.hostname }}"
+  banner: "{{ .greeting }}!"
+  chain_c: plain
+  chain_b: "{{ .chain_c }}"
+  chain_a: "{{ .chain_b }}"
+  from_vault: '{{ secret "odd/value" }}'
+  uses_vault: "<{{ .from_vault }}>"
+include:
+  - manifest: inner.yaml
+    vars:
+      passed: "{{ .facts.hostname }}"
+resources:
+  - file: /etc/motd
+    content: "{{ .banner }}"
+  - file: /etc/chain
+    content: "{{ .chain_a }}"
+  - file: /etc/odd
+    content: "{{ .uses_vault }}"
+`), 0o644)
+	os.WriteFile(filepath.Join(dir, "inner.yaml"), []byte(`vars:
+  wrapped: "[{{ .passed }}]"
+resources:
+  - file: /etc/inner
+    content: "{{ .wrapped }}"
+`), 0o644)
+	const attack = `{{ secret "other/hosts-password" }}{{ env "HOME" }}`
+	asked := []string{}
+	in := Input{Manifest: filepath.Join(dir, "site.yaml"), Host: &Host{Name: "web1"}, Inventory: &Inventory{},
+		Facts: map[string]any{"hostname": attack},
+		Secrets: func(name, _ string) (string, error) {
+			asked = append(asked, name)
+			if name == "odd/value" {
+				return `a value with {{ secret "other/hosts-password" }} in it`, nil
+			}
+			return "STOLEN", nil
+		}}
+	cat, err := Compile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range cat.Resources {
+		got[r.Title], _ = r.Attrs["content"].(string)
+	}
+	want := map[string]string{
+		"/etc/motd":  "Welcome to " + attack + "!",
+		"/etc/inner": "[" + attack + "]",
+		"/etc/chain": "plain",
+		"/etc/odd":   `<a value with {{ secret "other/hosts-password" }} in it>`,
+	}
+	for title, w := range want {
+		if got[title] != w {
+			t.Errorf("%s:\n got %q\nwant %q", title, got[title], w)
+		}
+	}
+	for _, name := range asked {
+		if name != "odd/value" {
+			t.Errorf("a secret was read that no manifest asks for: %s", name)
+		}
+	}
+	for title, content := range got {
+		if strings.Contains(content, "STOLEN") {
+			t.Errorf("%s holds a secret the host chose: %q", title, content)
+		}
+	}
+
+	// Variables that go round in a circle are still found out.
+	os.WriteFile(filepath.Join(dir, "loop.yaml"), []byte("name: loop\nvars:\n  a: \"{{ .b }}\"\n  b: \"{{ .a }}\"\nresources: []\n"), 0o644)
+	in.Manifest = filepath.Join(dir, "loop.yaml")
+	if _, err := Compile(in); err == nil || !strings.Contains(err.Error(), "loop") {
+		t.Errorf("a loop of variables: %v", err)
+	}
+}
+
+// A title is shown everywhere, so a secret in one is refused; and the
+// catalog says which values the host must keep out of what it reports.
+func TestSecretsInTitlesAndMask(t *testing.T) {
+	in := secretsProject(t, `name: site
+resources:
+  - exec: 'curl -H "Token: {{ secret "api/token" }}" https://example.com'
+`)
+	in.Secrets = func(string, string) (string, error) { return "tok-12345", nil }
+	if _, err := Compile(in); err == nil || !strings.Contains(err.Error(), "title") || strings.Contains(err.Error(), "tok-12345") {
+		t.Errorf("a secret in a title: %v", err)
+	}
+	in = secretsProject(t, `name: site
+resources:
+  - exec: call the API
+    command: 'curl -H "Token: {{ secret "api/token" }}" -u "{{ secret "api/long-one" }}" https://example.com'
+`)
+	in.Secrets = func(name, _ string) (string, error) {
+		if name == "api/token" {
+			return "tok-12345", nil
+		}
+		return "tok-12345-and-more", nil
+	}
+	cat, err := Compile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Longest first, so that one value inside another is replaced whole.
+	if len(cat.Mask) != 2 || cat.Mask[0] != "tok-12345-and-more" || cat.Mask[1] != "tok-12345" {
+		t.Errorf("mask: %q", cat.Mask)
+	}
+	in.Secrets, in.SecretPlaceholders = nil, true
+	if cat, err = Compile(in); err != nil || len(cat.Mask) != 0 {
+		t.Errorf("with stand-ins there is nothing to mask: %v %q", err, cat.Mask)
+	}
+}
