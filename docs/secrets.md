@@ -65,6 +65,9 @@ sudo fleetreeve vault secrets -vault-addr https://vault.example.com:8200
 ```
 
 It asks for the token, or takes `$VAULT_TOKEN`; it is used and not kept.
+On the machine `fleetreeve setup` put the server on, the authority that
+signed Vault's own certificate is found by itself; elsewhere, name it
+with `-vault-ca <file>` when it is not one the system trusts.
 The step mounts the engine, extends the server's policy - the server's
 own token follows at once, without a restart - and, when the console
 runs on the same machine, gives it its token for secrets and restarts

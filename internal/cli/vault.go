@@ -59,11 +59,25 @@ func vaultClient(o *options, token string) (*pull.Vault, error) {
 		o.vaultCA = os.Getenv("VAULT_CACERT")
 	}
 	v, err := pull.NewVault(o.vaultAddr, token, o.vaultPKI, o.vaultRole, os.Getenv("VAULT_NAMESPACE"), o.certTTL, o.vaultCA)
-	if err == nil {
-		v.Secrets = o.vaultSecrets
+	if err != nil {
+		return nil, err
 	}
-	return v, err
+	v.Secrets = o.vaultSecrets
+	if o.vaultCA == "" {
+		// A server that `fleetreeve setup` put on this machine keeps the
+		// authority of its Vault here; nobody should have to name it.
+		if _, statErr := os.Stat(setupVaultCA); statErr == nil {
+			if err := v.AlsoTrust(setupVaultCA); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return v, nil
 }
+
+// setupVaultCA is where `fleetreeve setup` keeps the authority of the
+// Vault its server uses. A variable, for tests.
+var setupVaultCA = ctrCA
 
 // serverVaultToken reads the token the fleetreeve server uses.
 func serverVaultToken(o *options) (string, error) {
