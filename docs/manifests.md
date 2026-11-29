@@ -59,7 +59,7 @@ pass through. Referencing an undefined variable is a compile error; use
 `{{ get "name" "fallback" }}` for optional ones. Extra functions: `get`,
 `defined`, `default`, `contains`, `join`, `split`, `replace`, `lower`,
 `upper`, `trim`, `hasPrefix`, `hasSuffix`, `quote`, `indent`, `toJson`,
-`b64enc`, `env`, `add`, `sub`, `mul`, `div`, `mod`, `required`, `list`, `dict`.
+`b64enc`, `env`, `secret` (a value kept in Vault, see [Secrets](secrets.md)), `add`, `sub`, `mul`, `div`, `mod`, `required`, `list`, `dict`.
 
 **Variable precedence**, lowest to highest: manifest `vars` → enclosing
 manifests' `vars` → inventory `vars` → group `vars` → host `vars` → the

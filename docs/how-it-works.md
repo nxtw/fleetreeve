@@ -47,5 +47,6 @@ call `core.Register`.
   Linux-only; there is no launchd service provider yet.
 - `package` manages presence/absence, not specific versions or `latest`.
 - `become` uses passwordless `sudo -n`; there is no password prompt.
-- No secrets backend: keep secrets out of the repo and pass them with `-e` or
-  `{{ env "NAME" }}`; mark files `sensitive: true` to keep them out of diffs.
+- Secrets are kept in Vault and asked for by name (`{{ secret "name" }}`,
+  see [Secrets](secrets.md)). Without Vault: keep them out of the repo, pass
+  them with `-e` or `{{ env "NAME" }}`, and mark files `sensitive: true`.

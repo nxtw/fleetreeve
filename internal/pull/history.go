@@ -29,7 +29,7 @@ import (
 type Event struct {
 	Time string `json:"time"`
 	Host string `json:"host"`
-	Kind string `json:"kind"` // "run" or "request"
+	Kind string `json:"kind"` // "run", "request", or "secret" (one was set or removed; Host is empty)
 
 	// A run.
 	Manifest string          `json:"manifest,omitempty"`

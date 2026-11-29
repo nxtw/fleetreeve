@@ -322,7 +322,7 @@ func Explain(in Input) (*Explanation, error) {
 		}
 	}
 	add("-e on the command line", in.Extra)
-	data, err := c.data(merge(root.Vars, c.invVars, c.dataVars, in.Extra))
+	data, err := c.data(merge(root.Vars, c.invVars, c.dataVars, in.Extra), nil)
 	if err != nil {
 		return nil, fmt.Errorf("%s: vars: %v", in.Manifest, err)
 	}

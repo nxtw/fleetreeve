@@ -80,6 +80,7 @@ func serve(ctx context.Context, o *options) error {
 		if vault, err = pull.NewVault(o.vaultAddr, token, o.vaultPKI, o.vaultRole, os.Getenv("VAULT_NAMESPACE"), o.certTTL, o.vaultCA); err != nil {
 			return err
 		}
+		vault.Secrets = o.vaultSecrets
 		if o.tlsCert == "" {
 			return fmt.Errorf("certificates for hosts need the server itself to use TLS: give -tls-cert and -tls-key")
 		}
@@ -166,8 +167,8 @@ func serve(ctx context.Context, o *options) error {
 // token prints the pull tokens of hosts.
 func token(o *options) error {
 	if o.api != "" {
-		if o.api != "read" && o.api != "operator" && o.api != "exec" && o.api != "admin" {
-			return fmt.Errorf("-api must be read, operator, exec or admin")
+		if o.api != "read" && o.api != "operator" && o.api != "exec" && o.api != "secrets" && o.api != "admin" {
+			return fmt.Errorf("-api must be read, operator, exec, secrets or admin")
 		}
 		if o.secretFile == "" {
 			return fmt.Errorf("usage: fleetreeve token -secret-file <file> -api read|admin")

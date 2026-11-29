@@ -18,6 +18,10 @@ type Catalog struct {
 	// Types holds the script types from modules that the resources use,
 	// with their scripts: nodes need nothing installed to run them.
 	Types map[string]*TypeDef `json:"types,omitempty"`
+	// Mask lists values that must not be shown - the secrets this catalog
+	// holds. Wherever one would appear in what a run reports, the engine
+	// puts a placeholder instead.
+	Mask []string `json:"mask,omitempty"`
 }
 
 // Normalize validates every resource in the catalog.

@@ -4,6 +4,44 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## Unreleased
+
+- **New: secrets, kept in Vault.** A manifest, a variable or data asks
+  for a password, token or key by name - `{{ secret "mail/app-password" }}` -
+  and the server reads it from Vault while it compiles the catalog of a
+  host that uses it. Hosts never talk to Vault. A file that holds a
+  secret is treated as `sensitive` by itself. See
+  [docs/secrets.md](docs/secrets.md).
+- **An interface for them:** *Secrets* in the console, for admins, and
+  `fleetreeve secret list|set|rm`. Both name, set and remove; neither can
+  show a value, because the server has no request that returns one.
+  Setting and removing are logged with who did it.
+- A new API token, `secrets` (`fleetreeve token -api secrets`), which may
+  do that and nothing else; the console uses it.
+- `fleetreeve setup` with Vault prepares all of this. **A Vault that an
+  earlier version set up needs one step, once:**
+  `sudo fleetreeve vault secrets -vault-addr <url>`, with a token that may
+  administer Vault. Until then everything works as before, and the
+  console says what is missing.
+- `fleetreeve validate` and `graph` put a stand-in where a secret would
+  go, so manifests can be checked where Vault is not.
+- A run's reports have `(secret)` where a secret's value would have
+  shown - in the error of a failed command, for one. A secret in a
+  resource's title is refused when compiling.
+- **Security: what a host reports about itself could be evaluated as a
+  template by the server.** Variables were rendered until they stopped
+  changing, so a variable that used a fact - `"Welcome to
+  {{ .facts.hostname }}"` - was rendered once more with the fact's text
+  in it; the same went for parameters given to an include. A host that
+  sent `{{ env "NAME" }}` as a fact could so read an environment variable
+  of the server (or of the controller compiling for it), and with secrets
+  it could have asked for any of them. Affected: every earlier version,
+  for manifests that put a fact in a variable or an include parameter.
+  Variables are now rendered from what was written, never from what a
+  rendering produced, so a fact, a secret or a parameter is text whatever
+  it holds. Nothing changes for manifests - except that a literal `{{`
+  can now be carried in a variable.
+
 ## 0.1.9
 
 - The console shows **which fleetreeve each host runs**: a column

@@ -10,6 +10,7 @@ stand on their own; read what you need.
 | [Manifests](manifests.md) | resources, ordering, variables, templates, conditions, purging unmanaged files |
 | [Data](data.md) | keeping values out of code: layered data per host, group and operating system |
 | [Inventory](inventory.md) | which hosts exist, their groups, and how they are reached over SSH |
+| [Secrets](secrets.md) | passwords, tokens and keys: kept in Vault, asked for by name, managed in the console |
 | [Exported resources](exported-resources.md) | hosts telling each other things: every web server a backend of the load balancer, without a list kept by hand |
 | [Modules](modules.md) | using modules: roles and resource types that others wrote |
 | [Developing modules](module-development.md) | writing your own, from a first role to script types |

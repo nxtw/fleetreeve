@@ -919,6 +919,10 @@ func setup(ctx context.Context, o *options) error {
 		if ans.Powers >= 2 {
 			env += "FLEETREEVE_EXEC_TOKEN=" + pull.APIToken(secret, "exec") + "\n"
 		}
+		// With Vault there are secrets, which the console's admins manage.
+		if ans.Vault {
+			env += "FLEETREEVE_SECRETS_TOKEN=" + pull.APIToken(secret, "secrets") + "\n"
+		}
 		if err := os.WriteFile(setupEnv, []byte(env), 0o600); err != nil {
 			return err
 		}

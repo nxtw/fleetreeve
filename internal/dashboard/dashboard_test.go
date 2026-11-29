@@ -21,7 +21,22 @@ type fakeServer struct {
 	down     bool
 	operator bool
 	exec     bool
+	secrets  bool
 	sent     []string
+}
+
+func (f *fakeServer) CanSecrets() bool { return f.secrets }
+
+func (f *fakeServer) Secrets(_ context.Context, method, path string, body any) ([]byte, error) {
+	b, _ := json.Marshal(body)
+	f.sent = append(f.sent, method+" "+path+" "+string(b))
+	if method == "GET" {
+		return []byte(`{"available":true,"secrets":[{"name":"mail/app-password","updated":"2026-11-29T12:00:00Z","version":2}]}`), nil
+	}
+	if method == "DELETE" {
+		return nil, nil
+	}
+	return []byte(`{"status":"set"}`), nil
 }
 
 func (f *fakeServer) CanAct() bool  { return f.operator }

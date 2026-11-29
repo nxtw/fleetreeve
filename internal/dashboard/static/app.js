@@ -532,6 +532,7 @@ async function whoami() {
     const me = await (await fetch("api/me")).json();
     canExec = !!me.can_exec;
     $("nav-run").hidden = !me.can_act;
+    $("nav-secrets").hidden = !me.can_secrets;
     if (!me.login) return; // a console without accounts
     $("who").hidden = false;
     $("who-name").textContent = me.user;
@@ -655,13 +656,14 @@ const JOBS = {
   dryrun: { label: "Dry run", note: "Nothing was changed; shows what a run would do", icon: "M2.500 10s2.700-4.500 7.500-4.500S17.500 10 17.500 10s-2.700 4.500-7.500 4.500S2.500 10 2.500 10zM10 8.200a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600z" },
   request: { label: "Request", note: "Asked for by a person, from the console or the API", icon: "M10 9.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 16.500c.700-3 3-4.500 6-4.500s5.300 1.500 6 4.500" },
 };
-const jobOf = (e) => e.kind === "request" ? "request" : e.mode === "plan" ? "dryrun" : e.source === "push" ? "pushed" : "scheduled";
+const jobOf = (e) => e.kind === "request" || e.kind === "secret" ? "request" : e.mode === "plan" ? "dryrun" : e.source === "push" ? "pushed" : "scheduled";
 function jobBadge(e) {
   const kind = jobOf(e), j = JOBS[kind];
   return el("span", { class: "job is-" + kind, title: j.note },
     el("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, el("path", { d: j.icon })), j.label);
 }
 function logText(e) {
+  if (e.kind === "secret") return ["Secret ", el("code", { text: e.resource }), ` ${e.request === "removed" ? "removed" : "set"}${e.requested_by ? ", by " + e.requested_by : ""}.`];
   if (e.kind === "request") {
     const how = e.request === "command" && e.exit != null ? (e.exit === 0 ? "finished" : `exit status ${e.exit}`) : e.status;
     return [REQUESTS[e.request] || e.request, " ", e.resource && el("code", { text: e.resource }), ` ${how || ""}${e.requested_by ? ", asked by " + e.requested_by : ""}. ${e.detail || ""}`];
@@ -680,14 +682,14 @@ function logText(e) {
     s.ms != null ? ` (${(s.ms / 1000).toFixed(1)} s)` : "", e.cached ? ", on the cached catalog" : ""];
 }
 function logRow(e, withHost) {
-  const state = e.kind === "request" ? (e.status === "failed" || (e.exit != null && e.exit !== 0) ? "failed" : "changed") : e.state === "error" ? "failed" : e.state || "ok";
+  const state = e.kind === "secret" ? "changed" : e.kind === "request" ? (e.status === "failed" || (e.exit != null && e.exit !== 0) ? "failed" : "changed") : e.state === "error" ? "failed" : e.state || "ok";
   const changes = e.changes || [];
   return el("div", { class: "log-row" + (state === "ok" ? " is-quiet" : "") },
     el("time", { datetime: e.time, text: fmtTime(e.time, true) }),
     stateIcon(state),
     jobBadge(e),
     el("div", { class: "log-what" },
-      el("div", {}, withHost && el("button", { class: "log-host", type: "button", text: e.host, onclick: () => openHost(e.host) }), withHost && " ", logText(e)),
+      el("div", {}, withHost && e.host && el("button", { class: "log-host", type: "button", text: e.host, onclick: () => openHost(e.host) }), withHost && e.host && " ", logText(e)),
       e.error && el("div", { class: "err", text: e.error }),
       changes.slice(0, 8).map((c) => el("div", { class: "log-change" }, el("code", { text: c.id }), " ",
         c.error ? el("span", { class: "err", text: c.error })
@@ -856,6 +858,88 @@ function openChangePassword() {
   current.focus();
 }
 $("nav-accounts").addEventListener("click", () => openAccounts());
+
+// ---- secrets ----
+// Named, set and removed here; never shown. The server has no way to
+// read a value back, so there is nothing this page could leak.
+function secretField(label) {
+  // One line, hidden while typed, is what most secrets are. A key or a
+  // certificate has several lines, and those can only be typed in sight.
+  let input = el("input", { type: "password", autocomplete: "new-password", spellcheck: "false", placeholder: "value", "aria-label": label });
+  const wrap = el("div", { class: "secret-value" }, input);
+  const more = el("button", { class: "link", type: "button", text: "Several lines (a key, a certificate)…", onclick: () => {
+    const area = el("textarea", { rows: "5", autocomplete: "off", spellcheck: "false", placeholder: "value", "aria-label": label });
+    area.value = input.value; input.replaceWith(area); input = area; more.remove(); area.focus();
+  } });
+  wrap.append(more);
+  return { wrap, value: () => input.value, focus: () => input.focus() };
+}
+
+function secretUse(name) {
+  const text = `{{ secret "${name}" }}`;
+  const copy = el("button", { class: "link", type: "button", text: "Copy", onclick: async () => {
+    try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; } catch (_) { copy.textContent = "Select and copy it"; }
+  } });
+  return el("div", { class: "change" }, "Use it as ", el("code", { text: text }), " ", copy);
+}
+
+async function openSecrets(note) {
+  openPanel("Secrets", "Passwords, tokens and keys that manifests ask for by name. They are kept in Vault and are never shown here.");
+  let data;
+  try { data = await call("GET", "api/secrets"); } catch (e) {
+    $("drawer-body").replaceChildren(el("p", { class: "err", text: `The secrets could not be listed: ${e.message}` }));
+    return;
+  }
+  if (!data.available) {
+    $("drawer-body").replaceChildren(el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: "Secrets cannot be kept yet" })),
+      el("div", { class: "res" }, el("p", { text: data.reason || "The server did not say why." }))));
+    return;
+  }
+  const error = el("p", { class: "signin-error", role: "alert", hidden: true });
+  const attempt = async (fn) => { error.hidden = true; try { openSecrets(await fn()); } catch (e) { error.textContent = e.message; error.hidden = false; } };
+  const said = (text) => el("div", { class: "secret", role: "status" }, el("p", { text }));
+  const path = (name) => "api/secrets/" + name.split("/").map(encodeURIComponent).join("/");
+  const rows = data.secrets.map((s) => {
+    const row = el("div", { class: "res" },
+      el("div", { class: "res-id" }, el("code", { text: s.name })),
+      el("small", { text: s.updated ? `Last set ${ago((Date.now() - Date.parse(s.updated)) / 1000)}${s.version > 1 ? `, ${s.version} times in all` : ""}` : "" }),
+      secretUse(s.name));
+    row.append(el("div", { class: "actions" },
+      el("button", { class: "link", type: "button", text: "Replace value…", onclick: () => {
+        row.querySelector(".confirm")?.remove();
+        const f = secretField(`New value of ${s.name}`);
+        const box = el("form", { class: "confirm", onsubmit: (e) => { e.preventDefault(); attempt(async () => {
+          if (!f.value()) throw new Error("Enter the new value.");
+          await call("PUT", path(s.name), { value: f.value() });
+          return said(`${s.name} has its new value. Hosts get it at their next run.`);
+        }); } }, el("p", { text: `The new value of ${s.name}. The current one cannot be shown, and is replaced.` }), f.wrap,
+          el("button", { class: "button", type: "submit", text: "Replace value" }),
+          el("button", { class: "link", type: "button", text: "Keep as it is", onclick: () => box.remove() }));
+        row.append(box); f.focus();
+      } }),
+      el("button", { class: "link is-danger", type: "button", text: "Remove…", onclick: () => confirmIn(row,
+        `Remove ${s.name}? Manifests that ask for it stop compiling; hosts keep running with what they last got.`, "Remove secret",
+        () => attempt(async () => { await call("DELETE", path(s.name)); return said(`${s.name} is removed.`); })) })));
+    return row;
+  });
+  const name = el("input", { type: "text", placeholder: "name, for example mail/app-password", autocomplete: "off", autocapitalize: "none", spellcheck: "false", "aria-label": "Name of the new secret" });
+  const field = secretField("Value of the new secret");
+  const add = el("form", { class: "add-secret", onsubmit: (e) => { e.preventDefault(); attempt(async () => {
+    const n = name.value.trim();
+    if (!n) throw new Error("Give the secret a name.");
+    if (n.length > 200 || n.includes("..") || !/^[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)*$/.test(n)) throw new Error("A name is words of letters, digits, _ . and -, separated by /: for example mail/app-password.");
+    if (data.secrets.some((s) => s.name === n)) throw new Error(`${n} exists already. Replace its value in the list above.`);
+    if (!field.value()) throw new Error("Enter its value.");
+    await call("PUT", path(n), { value: field.value() });
+    return el("div", { class: "secret", role: "status" }, el("p", { text: `${n} is kept.` }), secretUse(n));
+  }); } }, name, field.wrap, el("button", { class: "button", type: "submit", text: "Add secret" }));
+  $("drawer-body").replaceChildren(...[note, error,
+    el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: data.secrets.length ? plural(data.secrets.length, "secret") : "No secrets yet" })),
+      rows.length ? rows : [el("div", { class: "res" }, el("p", { class: "muted", text: "Add one below, then ask for it in a manifest or in data." }))]),
+    el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: "Add a secret" })),
+      el("div", { class: "res" }, add, el("p", { class: "muted", text: "Names are words separated by /. A value can be replaced later, but not read back: keep your own copy where you keep such things." })))].filter(Boolean));
+}
+$("nav-secrets").addEventListener("click", () => openSecrets());
 $("change-password").addEventListener("click", openChangePassword);
 $("signout").addEventListener("click", async () => {
   await fetch("api/logout", { method: "POST", headers: { "X-Fleetreeve-Console": "1" } }).catch(() => {});

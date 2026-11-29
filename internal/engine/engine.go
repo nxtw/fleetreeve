@@ -2,9 +2,11 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/nxtw/fleetreeve/internal/core"
@@ -83,6 +85,17 @@ func (s Summary) Drift() bool { return s.Changed+s.Pending+s.Refreshed > 0 }
 // failed one are skipped and everything else still converges.
 func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err error) {
 	start := time.Now()
+	// Nothing a run reports may hold a secret of the catalog: not an
+	// error that quotes a command, not a change line.
+	if len(cat.Mask) > 0 && emit != nil {
+		show := emit
+		emit = func(r Result) { show(masked(r, cat.Mask)) }
+		defer func() {
+			if err != nil {
+				err = errors.New(maskText(err.Error(), cat.Mask))
+			}
+		}()
+	}
 	if cat.Version != core.ProtocolVersion {
 		return sum, fmt.Errorf("catalog version %d does not match agent version %d", cat.Version, core.ProtocolVersion)
 	}
@@ -449,4 +462,30 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// Masked is what stands where a secret would have been shown.
+const Masked = "(secret)"
+
+func maskText(s string, secrets []string) string {
+	for _, v := range secrets {
+		if v != "" && strings.Contains(s, v) {
+			s = strings.ReplaceAll(s, v, Masked)
+		}
+	}
+	return s
+}
+
+// masked returns the result with every secret replaced in the text it
+// carries. The resource's name is left: the compiler refuses a secret there.
+func masked(r Result, secrets []string) Result {
+	r.Error = maskText(r.Error, secrets)
+	if len(r.Changes) > 0 {
+		changes := make([]core.Change, len(r.Changes))
+		for i, c := range r.Changes {
+			changes[i] = core.Change{Prop: c.Prop, From: maskText(c.From, secrets), To: maskText(c.To, secrets), Diff: maskText(c.Diff, secrets)}
+		}
+		r.Changes = changes
+	}
+	return r
 }

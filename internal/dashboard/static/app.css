@@ -336,6 +336,10 @@ button.nav-item { background: none; border: 0; width: 100%; cursor: pointer; tex
 .account select, .add-account select, .add-account input { padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 13.5px; max-width: 100%; }
 .account .res-id { justify-content: flex-start; flex-wrap: wrap; }
 .add-account { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-secret { display: grid; gap: 8px; justify-items: start; }
+.add-secret > input, .secret-value input, .secret-value textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 13.5px; }
+.secret-value { display: grid; gap: 4px; justify-items: start; width: 100%; }
+.secret-value textarea { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; resize: vertical; }
 .add-account input { flex: 1 1 130px; }
 .link.is-danger { color: var(--failed-ink); }
 .secret { border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line)); background: color-mix(in srgb, var(--ok) 9%, var(--surface)); border-radius: 9px; padding: 12px 14px; display: grid; gap: 4px; }

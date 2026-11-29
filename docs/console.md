@@ -132,6 +132,15 @@ the console, on the server and on the host; its text and output are shown
 to admins only. A command is stopped after its time limit (1 minute by
 default, 10 at most) and its output is cut off at 64 KB.
 
+**Secrets.** With Vault, admins find *Secrets* in the menu: the
+passwords, tokens and keys that manifests ask for by name
+(`{{ secret "name" }}`, see [Secrets](secrets.md)). They can add one,
+replace its value and remove it; a value is never shown, since the
+server has no way to give one back. The console does this with a token
+of its own, `FLEETREEVE_SECRETS_TOKEN` (from `fleetreeve token -api
+secrets`), which `fleetreeve setup` and `fleetreeve vault secrets` put in
+its settings; without it the menu item is not there.
+
 **Rollback from the console.** A host's panel lists the earlier versions
 the host has kept and the resources on hold, with *Roll back…* and
 *Release…* next to them. After a confirmation the request is queued on the

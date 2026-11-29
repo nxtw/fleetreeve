@@ -259,6 +259,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/actions/results", s.storeResults)
 	mux.HandleFunc("GET /v1/actions", s.listActions)
 	mux.HandleFunc("GET /v1/history", s.apiHistory)
+	mux.HandleFunc("GET /v1/secrets", s.listSecrets)
+	mux.HandleFunc("PUT /v1/secrets/{name...}", s.setSecret)
+	mux.HandleFunc("DELETE /v1/secrets/{name...}", s.dropSecret)
 	mux.HandleFunc("PUT /v1/hosts/{name}", s.registerHost)
 	mux.HandleFunc("DELETE /v1/hosts/{name}", s.unregisterHost)
 	mux.HandleFunc("GET /v1/agent/{file}", s.agent)
@@ -527,7 +530,8 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 	if h == nil {
 		return
 	}
-	in := compile.Input{Manifest: s.Manifest, Host: h, Inventory: inv, Facts: req.Facts, Extra: s.Extra, Prune: s.Prune, NoExports: s.Exports == ""}
+	in := compile.Input{Manifest: s.Manifest, Host: h, Inventory: inv, Facts: req.Facts, Extra: s.Extra, Prune: s.Prune, NoExports: s.Exports == "",
+		Secrets: s.secretFunc(r.Context())}
 	if s.Exports != "" {
 		// What the other hosts exported, as far as they are still hosts:
 		// one that left the inventory takes its exports with it.
