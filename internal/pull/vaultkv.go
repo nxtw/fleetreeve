@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -235,8 +236,11 @@ func (v *Vault) noEngine() error {
 func (v *Vault) EnableSecrets(ctx context.Context) (did []string, err error) {
 	mount := v.secretsMount()
 	b, err := v.call(ctx, http.MethodGet, "sys/mounts", nil, true)
-	if err != nil {
+	var refused *errRefused
+	if errors.As(err, &refused) {
 		return nil, fmt.Errorf("this token may not look at Vault's secrets engines; it takes an administrator's token: %v", err)
+	} else if err != nil {
+		return nil, err
 	}
 	var mounts map[string]json.RawMessage
 	json.Unmarshal(b, &mounts)

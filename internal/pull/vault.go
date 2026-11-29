@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -67,6 +68,34 @@ func NewVault(addr, token, mount, role, namespace, ttl, caFile string) (*Vault, 
 		http: &http.Client{Transport: tr, Timeout: 30 * time.Second}}, nil
 }
 
+// AlsoTrust accepts a certificate of Vault's that is signed by the
+// authority in caFile, besides those the system trusts. It is for a
+// command that was not told which authority Vault uses but finds the
+// one a server on this machine was set up with.
+func (v *Vault) AlsoTrust(caFile string) error {
+	pem, err := os.ReadFile(caFile)
+	if err != nil {
+		return err
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pem) {
+		return fmt.Errorf("%s holds no certificates", caFile)
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{RootCAs: pool}
+	v.http = &http.Client{Transport: tr, Timeout: 30 * time.Second}
+	return nil
+}
+
+// errRefused is an answer of Vault's that says no, as opposed to no
+// answer at all.
+type errRefused struct{ msg string }
+
+func (e *errRefused) Error() string { return e.msg }
+
 func (v *Vault) call(ctx context.Context, method, path string, body any, auth bool) ([]byte, error) {
 	var payload io.Reader
 	if body != nil {
@@ -86,6 +115,10 @@ func (v *Vault) call(ctx context.Context, method, path string, body any, auth bo
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := v.http.Do(req)
 	if err != nil {
+		var unknown x509.UnknownAuthorityError
+		if errors.As(err, &unknown) {
+			return nil, fmt.Errorf("the certificate of Vault at %s is not signed by an authority this machine trusts: give the authority's certificate with -vault-ca <file> (or $VAULT_CACERT)", v.Addr)
+		}
 		return nil, fmt.Errorf("Vault at %s cannot be reached: %v", v.Addr, err)
 	}
 	defer resp.Body.Close()
@@ -96,7 +129,7 @@ func (v *Vault) call(ctx context.Context, method, path string, body any, auth bo
 		if json.Unmarshal(b, &e) == nil && len(e.Errors) > 0 {
 			msg = strings.Join(e.Errors, "; ")
 		}
-		return nil, fmt.Errorf("Vault refused (%s %s: %s): %.500s", method, path, resp.Status, msg)
+		return nil, &errRefused{fmt.Sprintf("Vault refused (%s %s: %s): %.500s", method, path, resp.Status, msg)}
 	}
 	return b, nil
 }

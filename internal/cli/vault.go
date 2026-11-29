@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/nxtw/fleetreeve/internal/pull"
@@ -59,10 +60,43 @@ func vaultClient(o *options, token string) (*pull.Vault, error) {
 		o.vaultCA = os.Getenv("VAULT_CACERT")
 	}
 	v, err := pull.NewVault(o.vaultAddr, token, o.vaultPKI, o.vaultRole, os.Getenv("VAULT_NAMESPACE"), o.certTTL, o.vaultCA)
-	if err == nil {
-		v.Secrets = o.vaultSecrets
+	if err != nil {
+		return nil, err
 	}
-	return v, err
+	v.Secrets = o.vaultSecrets
+	if o.vaultCA == "" && rootsOwn(deployedVaultCert) {
+		// A Vault that `fleetreeve setup` runs on this machine: nobody
+		// should have to say which certificate it has.
+		if err := v.AlsoTrust(deployedVaultCert); err != nil {
+			return nil, err
+		}
+	}
+	return v, nil
+}
+
+// deployedVaultCert is the certificate of a Vault that fleetreeve runs
+// on this machine (vaultdeploy.go). A variable, for tests.
+var deployedVaultCert = vaultCert
+
+// rootsOwn says whether a file can be relied on to be what root put
+// there: an ordinary file, of root's, in a directory of root's, neither
+// of which anybody else may write. The copy of Vault's authority that
+// the server reads is in a directory of the server's own account, and
+// is not trusted this way: it takes -vault-ca to use that one.
+var rootsOwn = func(path string) bool {
+	for _, p := range []string{path, filepath.Dir(path)} {
+		fi, err := os.Lstat(p)
+		if err != nil || fi.Mode().Perm()&0o022 != 0 {
+			return false
+		}
+		if p == path && !fi.Mode().IsRegular() || p != path && !fi.IsDir() {
+			return false
+		}
+		if st, ok := fi.Sys().(*syscall.Stat_t); !ok || st.Uid != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // serverVaultToken reads the token the fleetreeve server uses.
