@@ -222,6 +222,8 @@ td:last-child, th:last-child button { padding-right: 20px; }
 .host-name { font-weight: 620; }
 .pill { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); margin-right: 4px; }
+.version { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.version .tag { margin: 0 0 0 8px; }
 .tag.is-held { margin: 0 0 0 8px; font-weight: 600; border-color: var(--drift); color: var(--drift-ink); background: color-mix(in srgb, var(--drift) 14%, var(--surface)); }
 .zero { color: var(--ink-3); }
 .bad { color: var(--failed-ink); font-weight: 650; }

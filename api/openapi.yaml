@@ -633,6 +633,9 @@ components:
         groups: {type: array, items: {type: string}}
         source: {type: string, enum: [inventory, registered]}
         registered: {type: string, format: date-time}
+        version:
+          type: string
+          description: The fleetreeve on the host, as its own last run reported it. Absent for a host that only a controller has run against.
         vars: {type: object, additionalProperties: true, description: "Only in GET /v1/hosts/{name}, and only with the admin token."}
         reports:
           type: array

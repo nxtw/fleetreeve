@@ -65,13 +65,16 @@ type StatusResponse struct {
 
 // HostInfo describes a host the server knows.
 type HostInfo struct {
-	Name       string         `json:"name"`
-	Groups     []string       `json:"groups"`
-	Source     string         `json:"source"` // "inventory" or "registered"
-	Registered string         `json:"registered,omitempty"`
-	Vars       map[string]any `json:"vars,omitempty"` // only in GET /v1/hosts/{name}
-	Reports    []StatusEntry  `json:"reports"`
-	Pending    []Action       `json:"pending_actions,omitempty"` // requests waiting for its next check-in
+	Name       string   `json:"name"`
+	Groups     []string `json:"groups"`
+	Source     string   `json:"source"` // "inventory" or "registered"
+	Registered string   `json:"registered,omitempty"`
+	// Version is the fleetreeve on the host, as its last own run reported
+	// it; empty for a host that only a controller has run against.
+	Version string         `json:"version,omitempty"`
+	Vars    map[string]any `json:"vars,omitempty"` // only in GET /v1/hosts/{name}
+	Reports []StatusEntry  `json:"reports"`
+	Pending []Action       `json:"pending_actions,omitempty"` // requests waiting for its next check-in
 	// Recent is what the host carried out lately; only in GET
 	// /v1/hosts/{name} for the operator, exec and admin tokens, since it
 	// includes command output.
@@ -184,9 +187,14 @@ func hostInfo(h *compile.Host, registered map[string]HostEntry, reports []Report
 	if e, ok := registered[h.Name]; ok {
 		info.Source, info.Registered = "registered", e.Registered
 	}
+	newest := ""
 	for i := range reports {
 		if reports[i].Host == h.Name {
 			info.Reports = append(info.Reports, reports[i].Entry(now))
+			// A controller's report carries the controller's version.
+			if r := &reports[i]; (r.Source != "push" || r.OnHost) && r.Version != "" && r.Time >= newest {
+				newest, info.Version = r.Time, r.Version
+			}
 		}
 	}
 	sort.Slice(info.Reports, func(a, b int) bool { return info.Reports[a].Manifest < info.Reports[b].Manifest })
