@@ -35,7 +35,9 @@ $ fleetreeve plan site.yaml
 
   So a host that leaves a group loses what the group gave it: the service
   is stopped, then its unit, configuration, program and user are removed.
-  The `undo` command is kept in the host's state; put no secrets in it.
+  The `undo` command is kept in the host's state, so put no secrets in
+  it; it runs in the exec's `cwd` but without its `env`, which is not
+  kept.
 - Removal runs in reverse order of creation (a service before its unit,
   files before their directory). **A directory that still holds files
   fleetreeve did not put there is kept** with those files, and no longer

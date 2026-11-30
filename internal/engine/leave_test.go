@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nxtw/fleetreeve/internal/core"
@@ -83,5 +84,19 @@ func TestDirectoryWithOthersFilesIsKept(t *testing.T) {
 	}
 	if st, _ := state.Load("test"); len(st.Resources) != 0 {
 		t.Errorf("state not emptied: %+v", st.Resources)
+	}
+}
+
+// What an exec is handed in env is not written down with its undo.
+func TestExecUndoKeepsNoEnv(t *testing.T) {
+	t.Setenv("FLEETREEVE_STATE_DIR", t.TempDir())
+	made := filepath.Join(t.TempDir(), "made")
+	r := res("exec", "install", map[string]any{"command": "touch " + made, "creates": made, "undo": "rm -f " + made,
+		"env": map[string]string{"TOKEN": "s3cret-value"}}, nil, nil)
+	if _, _, err := runNamed(t, false, true, r); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(state.Dir(), "test.json")); len(b) == 0 || strings.Contains(string(b), "s3cret-value") {
+		t.Errorf("state: %s", b)
 	}
 }

@@ -29,7 +29,7 @@ func (execType) Schema() core.Schema {
 		"cwd":         {Kind: core.String, Doc: "Working directory."},
 		"env":         {Kind: core.Map, Doc: "Extra environment variables."},
 		"timeout":     {Kind: core.Int, Default: 300, Doc: "Seconds before the command is killed."},
-		"undo":        {Kind: core.String, Doc: "Command that undoes this one. Run once when the resource leaves the manifest, on a host where fleetreeve ran the command. It is kept in the host's state: no secrets in it."},
+		"undo":        {Kind: core.String, Doc: "Command that undoes this one. Run once when the resource leaves the manifest, on a host where fleetreeve ran the command. It is kept in the host's state, so no secrets in it, and it runs without this resource's env."},
 	}
 }
 
@@ -100,13 +100,15 @@ func (execType) Brought(_ *core.Ctx, r *core.Resource, _ []core.Change, ever boo
 	return ever && r.Str("undo") != ""
 }
 
-// Absent is the command that undoes this one, if it names one.
+// Absent is the command that undoes this one, if it names one. It does
+// not get the exec's env: what is kept here is kept in the host's state,
+// and env is where secrets are handed to a command.
 func (execType) Absent(r *core.Resource) map[string]any {
 	if r.Str("undo") == "" {
 		return nil
 	}
 	a := map[string]any{"command": r.Str("undo")}
-	for _, k := range []string{"cwd", "env", "timeout"} {
+	for _, k := range []string{"cwd", "timeout"} {
 		if v, ok := r.Attrs[k]; ok {
 			a[k] = v
 		}
