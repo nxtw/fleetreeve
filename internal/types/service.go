@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/nxtw/fleetreeve/internal/core"
 )
@@ -192,4 +193,60 @@ func (t serviceType) Refresh(ctx *core.Ctx, r *core.Resource, applied []core.Cha
 		return true, s.action("reload")
 	}
 	return true, s.action("restart")
+}
+
+// Brought: fleetreeve set the service going - it found it stopped and not
+// enabled, and started and enabled it - or the service's own unit is a
+// file fleetreeve created, or comes from a package fleetreeve installed. A
+// service that was there and in use before is not fleetreeve's to stop.
+func (serviceType) Brought(ctx *core.Ctx, r *core.Resource, changes []core.Change, ever bool, created func(string) bool) bool {
+	started, enabled := false, false
+	for _, c := range changes {
+		started = started || (c.Prop == "ensure" && c.From == "stopped" && c.To == "running")
+		enabled = enabled || (c.Prop == "enabled" && c.From == "false" && c.To == "true")
+	}
+	if started && enabled {
+		return true
+	}
+	name := r.Str("name")
+	for _, unit := range []string{"/etc/systemd/system/" + name + ".service", "/etc/systemd/system/" + name, "/etc/init.d/" + name} {
+		if created("file[" + unit + "]") {
+			return true
+		}
+	}
+	// A host that fleetreeve set up before it kept track of this: the
+	// service is one fleetreeve changed, and its unit came with a package
+	// that fleetreeve installed.
+	if !ever || ctx == nil {
+		return false
+	}
+	for _, unit := range []string{"/usr/lib/systemd/system/" + name + ".service", "/lib/systemd/system/" + name + ".service", "/etc/init.d/" + name} {
+		if _, err := os.Lstat(unit); err != nil {
+			continue
+		}
+		pkg := ""
+		if ctx.Has("rpm") {
+			if res := ctx.Cmd("rpm", "-qf", "--qf", "%{NAME}\\n", unit); res.OK() {
+				pkg = strings.TrimSpace(strings.SplitN(res.Stdout, "\n", 2)[0])
+			}
+		}
+		if pkg == "" && ctx.Has("dpkg") {
+			if res := ctx.Cmd("dpkg", "-S", unit); res.OK() {
+				pkg = strings.TrimSpace(strings.SplitN(strings.SplitN(res.Stdout, ":", 2)[0], ",", 2)[0])
+			}
+		}
+		if pkg != "" && created("package["+pkg+"]") {
+			return true
+		}
+	}
+	return false
+}
+
+// Absent stops the service and takes it out of the boot.
+func (serviceType) Absent(r *core.Resource) map[string]any {
+	a := map[string]any{"name": r.Str("name"), "ensure": "stopped", "enabled": false}
+	if p := r.Str("provider"); p != "" {
+		a["provider"] = p
+	}
+	return a
 }

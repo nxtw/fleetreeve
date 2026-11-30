@@ -1128,6 +1128,20 @@ For people **writing** them:
   (`"$FLEETREEVE_PARAM_NAME"`), never `eval` it, validate it before use.
 - Keep secrets out of output and off command lines (see
   [Secrets in script types](#secrets-in-script-types)).
+- Leave nothing behind on a host the role is taken from. Files,
+  packages, users and services that fleetreeve created go by themselves
+  (see [State](state-and-rollback.md)); an `exec` that installs something
+  says how it is undone, with `undo`:
+
+  ```yaml
+  - exec: acme.app installs the binary
+    command: ...
+    unless: /usr/local/bin/app --version | grep -q "{{ .app_version }}"
+    undo: rm -f /usr/local/bin/app
+  ```
+
+  `undo` is known since fleetreeve 0.4.0. Data is not yours to delete: a
+  directory with files in it that fleetreeve did not write stays.
 - Say in the README what the module does to a host that is not obvious
   from its name: users it creates, ports it opens, services it enables,
   what it grants.
