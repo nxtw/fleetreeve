@@ -4,6 +4,33 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.4.0
+
+- **Changed: a host that leaves a group loses what the group gave it.**
+  Take a resource out of a host's configuration and fleetreeve removes
+  what it created; for services and commands that meant only that they
+  were forgotten. A host taken out of a group so kept running the
+  group's service, with the unit and the user already removed, and kept
+  the programs a command had installed. Now:
+  - a **service** that is fleetreeve's is stopped and taken out of the
+    boot: one it found stopped and not enabled and set going, or one
+    whose unit is a file fleetreeve created or comes from a package
+    fleetreeve installed. A service that was in use before fleetreeve
+    managed it is left alone, as before;
+  - an **`exec`** can say how it is undone, with `undo`: a command that
+    runs once when the resource leaves, on a host where fleetreeve ran the
+    exec. It is kept in the host's state without the exec's `env`; put
+    no secrets in it;
+  - a **directory** that fleetreeve made and that holds files fleetreeve
+    did not put there - data, as a rule - is kept with them and no
+    longer tracked. It used to fail at every run. Whether the data may
+    go is yours to say;
+  - systemd reads its units again after one was removed.
+
+  `plan` shows all of it before it happens. See
+  [docs/state-and-rollback.md](docs/state-and-rollback.md). Resources of
+  a module's script type are still only forgotten.
+
 ## 0.3.1
 
 - **Fixed: a renamed host forgot what it managed.** A host keeps a record
