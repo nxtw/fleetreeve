@@ -145,7 +145,7 @@ func (o *hostOut) result(r engine.Result) {
 	}
 	if r.Orphan != "" && r.Status != engine.Failed {
 		mark = u.c(red, "  -")
-		if r.Orphan == "forget" {
+		if r.Orphan != "remove" {
 			mark = u.c(dim, "  -")
 		}
 	}
@@ -156,6 +156,8 @@ func (o *hostOut) result(r engine.Result) {
 			parts = append(parts, "no longer in the manifest")
 		case "forget":
 			parts = append(parts, u.c(dim, "no longer in the manifest; left as it is and no longer tracked"))
+		case "keep":
+			parts = append(parts, u.c(dim, "no longer in the manifest; it holds files that are not fleetreeve's, so it is left with them and no longer tracked"))
 		}
 		for _, c := range r.Changes {
 			parts = append(parts, fmt.Sprintf("%s: %s → %s", c.Prop, c.From, c.To))

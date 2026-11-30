@@ -139,6 +139,17 @@ type Remover interface {
 	Absent(r *Resource) map[string]any
 }
 
+// Bringer is implemented by types whose resources fleetreeve can have
+// brought about without an `ensure` that went from absent: a service it
+// set going, a command it ran. Brought says whether r is fleetreeve's doing,
+// and so to be undone when it leaves the manifest. changes are those just
+// applied (none when it was in its desired state), ever whether fleetreeve
+// changed the resource at any time, and created whether fleetreeve created
+// another resource on this host, by its ID.
+type Bringer interface {
+	Brought(ctx *Ctx, r *Resource, changes []Change, ever bool, created func(id string) bool) bool
+}
+
 // Snapshot is what a resource looked like at one moment, in a form that
 // survives being stored as JSON.
 type Snapshot map[string]any

@@ -29,6 +29,7 @@ func (execType) Schema() core.Schema {
 		"cwd":         {Kind: core.String, Doc: "Working directory."},
 		"env":         {Kind: core.Map, Doc: "Extra environment variables."},
 		"timeout":     {Kind: core.Int, Default: 300, Doc: "Seconds before the command is killed."},
+		"undo":        {Kind: core.String, Doc: "Command that undoes this one. Run once when the resource leaves the manifest, on a host where fleetreeve ran the command. It is kept in the host's state: no secrets in it."},
 	}
 }
 
@@ -91,4 +92,24 @@ func (t execType) Refresh(ctx *core.Ctx, r *core.Resource, applied []core.Change
 		return false, nil // already ran in this pass
 	}
 	return true, t.Apply(ctx, r, nil)
+}
+
+// Brought: a command that fleetreeve ran here at some time, and that says how
+// it is undone.
+func (execType) Brought(_ *core.Ctx, r *core.Resource, _ []core.Change, ever bool, _ func(string) bool) bool {
+	return ever && r.Str("undo") != ""
+}
+
+// Absent is the command that undoes this one, if it names one.
+func (execType) Absent(r *core.Resource) map[string]any {
+	if r.Str("undo") == "" {
+		return nil
+	}
+	a := map[string]any{"command": r.Str("undo")}
+	for _, k := range []string{"cwd", "env", "timeout"} {
+		if v, ok := r.Attrs[k]; ok {
+			a[k] = v
+		}
+	}
+	return a
 }

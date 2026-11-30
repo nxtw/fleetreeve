@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -37,8 +38,10 @@ type Result struct {
 	// was changed by something other than fleetreeve.
 	Drifted bool `json:"drifted,omitempty"`
 	// Orphan is set for resources in the state that left the manifest:
-	// "remove" (fleetreeve created it, so it is undone) or "forget" (it existed
-	// before fleetreeve, so it is left in place and no longer tracked).
+	// "remove" (fleetreeve created it, so it is undone), "forget" (it existed
+	// before fleetreeve, so it is left in place and no longer tracked) or
+	// "keep" (a directory fleetreeve made that holds files it did not: left
+	// in place and no longer tracked).
 	Orphan string `json:"orphan,omitempty"`
 	// Held: left alone because it was rolled back by hand and not yet
 	// released (fleetreeve rollback -release).
@@ -226,7 +229,10 @@ func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err 
 		res.Millis = time.Since(t0).Milliseconds()
 		res.Drifted = len(res.Changes) > 0 && prev != nil && prev.Digest == digest
 		if !ctx.Plan && (res.Status == OK || res.Status == Changed) {
-			st.Resources[res.ID] = record(r, res, prev, digest, i)
+			st.Resources[res.ID] = record(ctx, r, res, prev, digest, i, func(id string) bool {
+				e := st.Resources[id]
+				return e != nil && e.Created
+			})
 		}
 		res.applied(st.Resources[res.ID])
 		count(res)
@@ -304,13 +310,25 @@ func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err 
 		}
 		return orphans[a] > orphans[b]
 	})
+	gone := map[string]bool{} // paths removed here, or that a plan would remove
+	units := false
 	for _, id := range orphans {
 		if err := ctx.Err(); err != nil {
 			return sum, err
 		}
 		e := st.Resources[id]
 		res := Result{ID: id, Status: OK, Orphan: "forget"}
-		if e.Created && e.Absent != nil {
+		path := ""
+		if e.Type == "file" {
+			path, _ = e.Absent["path"].(string)
+		}
+		switch {
+		case !e.Created || e.Absent == nil:
+		case path != "" && holdsOthers(path, gone):
+			// A directory with files in it that are not fleetreeve's - data, as
+			// a rule - is not fleetreeve's to delete.
+			res.Orphan = "keep"
+		default:
 			res.Orphan = "remove"
 			r := &core.Resource{Type: e.Type, Title: e.Title, Attrs: e.Absent}
 			if err := core.Normalize(r); err != nil {
@@ -318,9 +336,13 @@ func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err 
 			} else {
 				run(ctx, r, &res, false)
 			}
+			if path != "" && res.Status != Failed {
+				gone[path] = true
+				units = units || (res.Status == Changed && isUnit(path))
+			}
 		}
 		switch {
-		case res.Orphan == "forget":
+		case res.Orphan != "remove":
 			sum.Forgotten++
 			emit(res)
 		case res.Status == OK: // already gone
@@ -334,12 +356,45 @@ func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err 
 			}
 		}
 	}
+	// systemd goes on knowing a unit whose file was removed until it is
+	// told to read its units again.
+	if units && ctx.Has("systemctl") {
+		ctx.Cmd("systemctl", "daemon-reload")
+	}
 	return sum, nil
+}
+
+// holdsOthers reports whether path is a directory that holds something
+// other than what this run removes.
+func holdsOthers(path string, gone map[string]bool) bool {
+	if fi, err := os.Lstat(path); err != nil || !fi.IsDir() {
+		return false
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return false // the removal itself will say what is wrong
+	}
+	for _, en := range entries {
+		if !gone[filepath.Join(path, en.Name())] {
+			return true
+		}
+	}
+	return false
+}
+
+// isUnit reports whether path is a systemd unit or part of one.
+func isUnit(path string) bool {
+	for _, dir := range []string{"/etc/systemd/system/", "/usr/lib/systemd/system/", "/usr/local/lib/systemd/system/"} {
+		if strings.HasPrefix(path, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // record builds the state entry of a resource that is now in its desired
 // state.
-func record(r *core.Resource, res Result, prev *state.Entry, digest string, order int) *state.Entry {
+func record(ctx *core.Ctx, r *core.Resource, res Result, prev *state.Entry, digest string, order int, created func(string) bool) *state.Entry {
 	e := &state.Entry{Type: r.Type, Title: r.Title, Digest: digest, Order: order}
 	if prev != nil {
 		e.Created, e.Changed = prev.Created, prev.Changed
@@ -356,6 +411,13 @@ func record(r *core.Resource, res Result, prev *state.Entry, digest string, orde
 		e.Created = false // nothing to undo once the manifest says absent
 	}
 	t, _ := core.Lookup(r.Type)
+	if b, ok := t.(core.Bringer); ok && !e.Created {
+		var applied []core.Change
+		if res.Status == Changed {
+			applied = res.Changes
+		}
+		e.Created = b.Brought(ctx, r, applied, e.Changed != "", created)
+	}
 	if rm, ok := t.(core.Remover); ok && e.Created {
 		e.Absent = rm.Absent(r)
 	}

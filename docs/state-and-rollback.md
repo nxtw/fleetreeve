@@ -11,17 +11,37 @@ $ fleetreeve plan site.yaml
   ~ file[/etc/app.conf]  content: sha256:92e7… → sha256:f787…  (changed outside fleetreeve)
   - file[/etc/app.d/old.conf]  no longer in the manifest, ensure: file → absent
   - file[/etc/hosts]  no longer in the manifest; left as it is and no longer tracked
+  - file[/var/lib/app]  no longer in the manifest; it holds files that are not fleetreeve's, so it is left with them and no longer tracked
 ```
 
 - **Only what fleetreeve created is removed.** State records whether fleetreeve
   brought a resource into existence or found it already there. A package
   that was installed before fleetreeve managed it, or a file that already
-  existed, is left as it is and simply no longer tracked. `file`, `package`,
-  `user` and `group` can be undone; `exec`, `line` and `service` are only
-  forgotten.
-- Removal runs in reverse order of creation (files before their directory).
-  A directory that still holds files fleetreeve does not own is not deleted; the
-  run reports it as failed and keeps it in the state.
+  existed, is left as it is and simply no longer tracked.
+- **What removing means, by type.** A `file`, `package`, `user` or `group`
+  that fleetreeve created is deleted. A `service` is stopped and taken out
+  of the boot when it is fleetreeve's: it found the service stopped and not
+  enabled and set it going, or the service's unit is a file fleetreeve
+  created. An `exec` is undone by the command it names as `undo`, on a
+  host where fleetreeve ran the exec; without `undo` it is only forgotten,
+  as a `line` is.
+
+  ```yaml
+  - exec: install the agent
+    command: curl -fsSL https://example.com/agent -o /usr/local/bin/agent && chmod 0755 /usr/local/bin/agent
+    creates: /usr/local/bin/agent
+    undo: rm -f /usr/local/bin/agent
+  ```
+
+  So a host that leaves a group loses what the group gave it: the service
+  is stopped, then its unit, configuration, program and user are removed.
+  The `undo` command is kept in the host's state; put no secrets in it.
+- Removal runs in reverse order of creation (a service before its unit,
+  files before their directory). **A directory that still holds files
+  fleetreeve did not put there is kept** with those files, and no longer
+  tracked: that is, as a rule, data - a database, collected logs - and
+  whether it may go is for you to say (`rm -r`). `plan` shows which
+  directories would stay.
 - **Drift is attributed.** If the manifest is unchanged since the last apply
   but the node differs, the change is flagged `(changed outside fleetreeve)`.
 - **State lives on the node**, not on the controller: `/var/lib/fleetreeve/state/`
