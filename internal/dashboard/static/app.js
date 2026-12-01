@@ -1027,9 +1027,12 @@ async function openInventory(note, draft) {
     return sel;
   };
   const without = (list, x) => { list.splice(list.indexOf(x), 1); render(); };
-  const modulesOf = (o, label) => [el("div", { class: "inv-label", text: label || "Modules" }),
+  // Only what would be new is offered: not a module the host has already,
+  // by the manifest, a group or another module - nor, for a group, one
+  // that every host in it has.
+  const modulesOf = (o, label, inUse) => [el("div", { class: "inv-label", text: label || "Modules" }),
     tags(o.modules, (m) => without(o.modules, m), "none"),
-    picker("Give a module…", moduleChoices.filter((c) => !o.modules.includes(c.value)), (m) => { o.modules.push(m); render(); })];
+    picker("Give a module…", moduleChoices.filter((c) => !o.modules.includes(c.value) && !(inUse && inUse.has(c.value))), (m) => { o.modules.push(m); render(); })];
   const varsOf = (o, id) => {
     const rows = Object.keys(o.vars).map((k) => {
       const value = el("input", { type: "text", value: varText(o.vars[k]), spellcheck: "false", "aria-label": `Value of ${k}`, disabled: !edit, onchange: () => { o.vars[k] = varValue(value.value); render(); } });
@@ -1058,6 +1061,11 @@ async function openInventory(note, draft) {
       ...list.map((m) => el("div", { class: "inv-has" }, el("code", { text: moduleName(m) }),
         el("small", { text: m.inventory ? m.from.replace("inventory, ", "the inventory: ") : m.direct ? `the manifest (${m.from})` : `through ${(m.from.match(/modules\/([^/]+)\//) || [])[1] || m.from}` })))];
   };
+  // usedBy: the modules a host has as saved, and those it gets by what
+  // is being changed here - its own and its groups'.
+  const usedBy = (name) => new Set([...(has[name] || []).map(moduleName),
+    ...(now.hosts.find((h) => h.name === name)?.modules || []),
+    ...now.groups.filter((g) => g.hosts.includes(name)).flatMap((g) => g.modules)]);
   // Groups and hosts are folded to a line; the ones that were opened stay open.
   const open = new Set();
   const count = (n, one) => n ? plural(n, one) : null;
@@ -1082,7 +1090,7 @@ async function openInventory(note, draft) {
         el("div", { class: "inv-label", text: "Hosts" }),
         tags(g.hosts, (h) => without(g.hosts, h), "none yet"),
         picker("Put a host in…", now.hosts.map((h) => h.name).filter((h) => !g.hosts.includes(h)), (h) => { g.hosts.push(h); render(); }),
-        modulesOf(g), varsOf(g, "g:" + g.name));
+        modulesOf(g, null, g.hosts.length ? g.hosts.map(usedBy).reduce((all, one) => new Set([...all].filter((m) => one.has(m)))) : null), varsOf(g, "g:" + g.name));
       if (edit) row.append(el("div", { class: "actions" }, el("button", { class: "link is-danger", type: "button", text: "Remove group…", onclick: () => confirmIn(row,
         `Remove the group ${g.name}? Its ${plural(g.hosts.length, "host")} stay in the inventory and lose what the group gave them.`, "Remove group",
         () => { now.groups.splice(now.groups.indexOf(g), 1); render(); }) })));
@@ -1102,7 +1110,7 @@ async function openInventory(note, draft) {
       const row = fold("h:" + h.name, !was.hosts.some((x) => x.name === h.name), h.name,
         [inGroups.length ? inGroups.join(", ") : "in no group", h.address, count((has[h.name] || h.modules).length, "module"), count(Object.keys(h.vars).length, "variable")],
         el("label", { class: "inv-var" }, el("span", { class: "inv-label", text: "Reached at" }), address),
-        modulesOf(h, "Modules of its own"), hasNow(h), varsOf(h, "h:" + h.name));
+        modulesOf(h, "Modules of its own", usedBy(h.name)), hasNow(h), varsOf(h, "h:" + h.name));
       if (edit) row.append(el("div", { class: "actions" }, el("button", { class: "link is-danger", type: "button", text: "Remove host…", onclick: () => confirmIn(row,
         `Take ${h.name} out of the inventory? It gets no configuration any more; what is on it stays as it is.`, "Remove host",
         () => { now.hosts.splice(now.hosts.indexOf(h), 1); for (const g of now.groups) if (g.hosts.includes(h.name)) g.hosts.splice(g.hosts.indexOf(h.name), 1); render(); }) })));

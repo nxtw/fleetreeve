@@ -4,6 +4,14 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.6.4
+
+- **Changed: the inventory page offers only modules that would be
+  new.** A host's list of modules to give leaves out the ones it has
+  already - by the manifest, a group or another module, saved or being
+  changed on the page. A group's list leaves out the ones every host
+  in it has.
+
 ## 0.6.3
 
 - **Fixed: the modules a host has were not listed** where the manifest
