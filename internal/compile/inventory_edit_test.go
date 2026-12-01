@@ -111,7 +111,9 @@ func TestEditInventory(t *testing.T) {
 		"no such group":        {Kind: "group", Name: "nope", Remove: true},
 		"no such host":         {Kind: "host", Name: "z.example.com", Remove: true},
 		"not a module":         {Kind: "group", Name: "base", Modules: strs("../etc")},
-		"the last host leaves": {Kind: "nothing"},
+		"an option for ssh":    {Kind: "host", Name: "a.example.com", Address: ptr("-oProxyCommand=id")},
+		"a user in an address": {Kind: "host", Name: "a.example.com", Address: ptr("root@192.0.2.1")},
+		"an unknown kind":      {Kind: "nothing"},
 	} {
 		if _, err := EditInventory([]byte(editable), []InventoryChange{c}); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -120,3 +122,15 @@ func TestEditInventory(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// An address that ssh would read as an option is not an inventory.
+func TestAddressIsNoOption(t *testing.T) {
+	for _, bad := range []string{"hosts:\n  a.example.com:\n    address: \"-oProxyCommand=id\"\n", "hosts:\n  a.example.com:\n    address: \"192.0.2.1 -oProxyCommand=id\"\n"} {
+		if _, err := ParseInventory("t", []byte(bad)); err == nil {
+			t.Errorf("accepted:\n%s", bad)
+		}
+	}
+	if _, err := ParseInventory("t", []byte("hosts:\n  a.example.com:\n    address: 2001:db8::1\n")); err != nil {
+		t.Error(err)
+	}
+}

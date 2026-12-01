@@ -67,6 +67,10 @@ func (c InventoryChange) Describe() string {
 
 var groupName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
 
+// hostAddress is what a change may give as a host's address: a name or
+// an IP address, and so nothing that ssh could read as anything else.
+var hostAddress = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.:_-]*[A-Za-z0-9])?$`)
+
 // EditInventory applies changes to the text of an inventory and returns
 // the new text. The result is an inventory that loads; otherwise the
 // change is refused.
@@ -222,7 +226,7 @@ func editInventory(text []byte, c InventoryChange) ([]byte, error) {
 		if c.Address != nil || c.Modules != nil || c.Vars != nil {
 			h := entry(hosts, c.Name)
 			if c.Address != nil {
-				if strings.ContainsAny(*c.Address, " \t\r\n") {
+				if *c.Address != "" && !hostAddress.MatchString(*c.Address) {
 					return nil, fmt.Errorf("host %s: %q is not an address", c.Name, *c.Address)
 				}
 				if *c.Address == "" || *c.Address == c.Name {

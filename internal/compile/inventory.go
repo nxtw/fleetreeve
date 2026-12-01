@@ -207,6 +207,11 @@ func ParseInventory(path string, b []byte) (*Inventory, error) {
 		if h.Connection == "" {
 			h.Connection = "ssh"
 		}
+		// An address is handed to ssh: it must not read as one of its
+		// options, or as more than one word.
+		if strings.HasPrefix(h.Address, "-") || strings.ContainsAny(h.Address, " \t\r\n") || strings.HasPrefix(h.User, "-") {
+			return nil, fmt.Errorf("%s: host %s: %q is not an address", path, h.Name, h.Address)
+		}
 		if h.Connection != "ssh" && h.Connection != "local" {
 			return nil, fmt.Errorf("%s: host %s: connection must be ssh or local", path, h.Name)
 		}

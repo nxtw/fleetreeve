@@ -259,7 +259,9 @@ func (s *ssh) args() []string {
 	if s.h.User != "" {
 		target = s.h.User + "@" + target
 	}
-	return append(a, target)
+	// "--": whatever the address is, ssh takes it for the host and never
+	// for an option.
+	return append(a, "--", target)
 }
 
 // controlDirMax is how long the directory for control sockets may be.
@@ -337,7 +339,7 @@ func (s *ssh) trustPresentKey(ctx context.Context) {
 	if s.h.Port != 0 {
 		args = append(args, "-p", strconv.Itoa(s.h.Port))
 	}
-	out, err := exec.CommandContext(ctx, "ssh-keyscan", append(args, s.h.Address)...).Output()
+	out, err := exec.CommandContext(ctx, "ssh-keyscan", append(args, "--", s.h.Address)...).Output()
 	now := scanned(string(out), name)
 	if err != nil || len(now) == 0 {
 		return
