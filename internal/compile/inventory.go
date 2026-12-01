@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -24,7 +25,11 @@ type Host struct {
 	// protection against connecting to the wrong machine.
 	HostKeyCheck *bool          `yaml:"host_key_check"`
 	Vars         map[string]any `yaml:"vars"`
-	Groups       []string       `yaml:"-"`
+	// Modules are the modules this host gets by the inventory, besides
+	// what the manifest includes: "acme.nginx", or "acme.nginx/tls" for
+	// another role than main.
+	Modules []string `yaml:"modules"`
+	Groups  []string `yaml:"-"`
 }
 
 // SkipHostKey reports whether the host's SSH key goes unverified.
@@ -33,8 +38,9 @@ func (h *Host) SkipHostKey() bool { return h.HostKeyCheck != nil && !*h.HostKeyC
 func (h *Host) Sudo() bool { return h.Become != nil && *h.Become }
 
 type group struct {
-	Hosts []string       `yaml:"hosts"`
-	Vars  map[string]any `yaml:"vars"`
+	Hosts   []string       `yaml:"hosts"`
+	Vars    map[string]any `yaml:"vars"`
+	Modules []string       `yaml:"modules"`
 }
 
 // Inventory lists hosts, groups them, and layers data onto them.
@@ -114,6 +120,12 @@ func LoadInventoryAnyNames(path string) (*Inventory, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseInventory(path, b)
+}
+
+// ParseInventory reads an inventory from its text; path is for messages.
+// Like LoadInventoryAnyNames it does not mind what the hosts are called.
+func ParseInventory(path string, b []byte) (*Inventory, error) {
 	var raw struct {
 		Vars     map[string]any `yaml:"vars"`
 		Defaults Host           `yaml:"defaults"`
@@ -140,22 +152,31 @@ func LoadInventoryAnyNames(path string) (*Inventory, error) {
 	for i := 0; i+1 < len(raw.Hosts.Content); i += 2 {
 		name, n := raw.Hosts.Content[i].Value, raw.Hosts.Content[i+1]
 		h := host(name)
-		if err := knownKeys(n, "address", "user", "port", "identity", "connection", "become", "ssh_args", "host_key_check", "vars"); err != nil {
+		if err := knownKeys(n, "address", "user", "port", "identity", "connection", "become", "ssh_args", "host_key_check", "vars", "modules"); err != nil {
 			return nil, fmt.Errorf("%s:%d: host %s: %v", path, n.Line, name, err)
 		}
 		if err := n.Decode(h); err != nil {
 			return nil, fmt.Errorf("%s: host %s: %v", path, name, err)
 		}
 		h.Name = name
+		if err := validModules(h.Modules); err != nil {
+			return nil, fmt.Errorf("%s:%d: host %s: %v", path, n.Line, name, err)
+		}
+	}
+	if raw.Defaults.Modules != nil {
+		return nil, fmt.Errorf("%s: defaults cannot name modules; give them to a group or a host", path)
 	}
 	for i := 0; i+1 < len(raw.Groups.Content); i += 2 {
 		name := raw.Groups.Content[i].Value
 		g := &group{}
-		if err := knownKeys(raw.Groups.Content[i+1], "hosts", "vars"); err != nil {
+		if err := knownKeys(raw.Groups.Content[i+1], "hosts", "vars", "modules"); err != nil {
 			return nil, fmt.Errorf("%s:%d: group %s: %v", path, raw.Groups.Content[i+1].Line, name, err)
 		}
 		if err := raw.Groups.Content[i+1].Decode(g); err != nil {
 			return nil, fmt.Errorf("%s: group %s: %v", path, name, err)
+		}
+		if err := validModules(g.Modules); err != nil {
+			return nil, fmt.Errorf("%s:%d: group %s: %v", path, raw.Groups.Content[i+1].Line, name, err)
 		}
 		if _, clash := inv.byName[name]; clash || name == "all" {
 			return nil, fmt.Errorf("%s: group name %q clashes with a host or the built-in group \"all\"", path, name)
@@ -186,6 +207,11 @@ func LoadInventoryAnyNames(path string) (*Inventory, error) {
 		if h.Connection == "" {
 			h.Connection = "ssh"
 		}
+		// An address is handed to ssh: it must not read as one of its
+		// options, or as more than one word.
+		if strings.HasPrefix(h.Address, "-") || strings.ContainsAny(h.Address, " \t\r\n") || strings.HasPrefix(h.User, "-") {
+			return nil, fmt.Errorf("%s: host %s: %q is not an address", path, h.Name, h.Address)
+		}
 		if h.Connection != "ssh" && h.Connection != "local" {
 			return nil, fmt.Errorf("%s: host %s: connection must be ssh or local", path, h.Name)
 		}
@@ -210,6 +236,48 @@ func (inv *Inventory) Host(name string) (*Host, bool) {
 	h, ok := inv.byName[name]
 	return h, ok
 }
+
+// HostModules lists the modules the inventory gives a host: those of its
+// groups, in the order the groups were written, then its own. Each is
+// "module" or "module/role".
+func (inv *Inventory) HostModules(h *Host) []ModuleFrom {
+	var out []ModuleFrom
+	seen := map[string]bool{}
+	add := func(list []string, from string) {
+		for _, m := range list {
+			if !seen[m] {
+				seen[m] = true
+				out = append(out, ModuleFrom{Module: m, From: from})
+			}
+		}
+	}
+	for _, g := range h.Groups {
+		add(inv.groups[g].Modules, "group "+g)
+	}
+	add(h.Modules, "host "+h.Name)
+	return out
+}
+
+// ModuleFrom is a module the inventory gives a host, and what gave it.
+type ModuleFrom struct{ Module, From string }
+
+// Split gives the module's name and the role asked for ("" for main).
+func (m ModuleFrom) Split() (module, role string) {
+	module, role, _ = strings.Cut(m.Module, "/")
+	return module, role
+}
+
+func validModules(list []string) error {
+	for _, m := range list {
+		name, role, has := strings.Cut(m, "/")
+		if !ValidModuleName(name) || (has && !roleName.MatchString(role)) {
+			return fmt.Errorf("modules: %q is not a module (acme.nginx) or a module with a role (acme.nginx/tls)", m)
+		}
+	}
+	return nil
+}
+
+var roleName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
 // HasGroup reports whether the inventory defines a group.
 func (inv *Inventory) HasGroup(name string) bool { _, ok := inv.groups[name]; return ok }
@@ -340,4 +408,57 @@ func HostData(h *Host, vars map[string]any) map[string]any {
 		groups[i] = g
 	}
 	return map[string]any{"name": h.Name, "address": h.Address, "groups": groups, "vars": vars}
+}
+
+// InventoryView is an inventory as it is written, for showing and
+// changing it: nothing is filled in from the defaults.
+type InventoryView struct {
+	Vars   map[string]any `json:"vars"`
+	Groups []GroupView    `json:"groups"`
+	Hosts  []HostView     `json:"hosts"`
+}
+
+// GroupView is a group of an inventory.
+type GroupView struct {
+	Name    string         `json:"name"`
+	Hosts   []string       `json:"hosts"`
+	Modules []string       `json:"modules"`
+	Vars    map[string]any `json:"vars"`
+}
+
+// HostView is a host of an inventory. Address is empty for a host that
+// is reached by its name.
+type HostView struct {
+	Name    string         `json:"name"`
+	Address string         `json:"address"`
+	Groups  []string       `json:"groups"`
+	Modules []string       `json:"modules"`
+	Vars    map[string]any `json:"vars"`
+}
+
+// View gives the inventory as it is written.
+func (inv *Inventory) View() InventoryView {
+	v := InventoryView{Vars: inv.Vars, Groups: []GroupView{}, Hosts: []HostView{}}
+	if v.Vars == nil {
+		v.Vars = map[string]any{}
+	}
+	list := func(l []string) []string { return append([]string{}, l...) }
+	vars := func(m map[string]any) map[string]any {
+		if m == nil {
+			return map[string]any{}
+		}
+		return m
+	}
+	for _, name := range inv.order {
+		g := inv.groups[name]
+		v.Groups = append(v.Groups, GroupView{Name: name, Hosts: list(g.Hosts), Modules: list(g.Modules), Vars: vars(g.Vars)})
+	}
+	for _, h := range inv.Hosts {
+		hv := HostView{Name: h.Name, Groups: list(h.Groups), Modules: list(h.Modules), Vars: vars(h.Vars)}
+		if h.Address != h.Name {
+			hv.Address = h.Address
+		}
+		v.Hosts = append(v.Hosts, hv)
+	}
+	return v
 }

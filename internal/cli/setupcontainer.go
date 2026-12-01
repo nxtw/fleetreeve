@@ -529,7 +529,7 @@ ContainerName=fleetreeve-server
 User=%[4]d
 Group=%[5]d
 PublishPort=%[6]d:%[6]d
-Volume=%[2]s:/srv/fleetreeve:ro,Z
+Volume=%[2]s:/srv/fleetreeve:%[9]sZ
 Volume=%[7]s:%[7]s:ro,z
 Volume=%[8]s:%[8]s:Z
 ReadOnly=true
@@ -543,7 +543,10 @@ TimeoutStartSec=300
 
 [Install]
 WantedBy=multi-user.target
-`, ctrWritten, ans.Dir, image, uid, gid, ans.Port, setupTLS, setupData)
+`, ctrWritten, ans.Dir, image, uid, gid, ans.Port, setupTLS, setupData,
+		// Read-only, unless the inventory is changed from the console: then
+		// the files' own permissions say what the server may write.
+		map[bool]string{false: "ro,"}[ans.Inventory])
 }
 
 // consoleQuadlet is the console's container. The server's name leads to

@@ -60,8 +60,9 @@ func dashboardCmd(ctx context.Context, o *options) error {
 		}
 		// Optional: lets the console queue rollbacks. Without it, read-only.
 		// FLEETREEVE_EXEC_TOKEN, also optional, lets admins run shell commands,
-		// and FLEETREEVE_SECRETS_TOKEN lets them set and remove secrets.
-		d.Source = dashboard.NewAPISource(client, token, os.Getenv("FLEETREEVE_OPERATOR_TOKEN"), os.Getenv("FLEETREEVE_EXEC_TOKEN"), os.Getenv("FLEETREEVE_SECRETS_TOKEN"))
+		// FLEETREEVE_SECRETS_TOKEN lets them set and remove secrets, and
+		// FLEETREEVE_INVENTORY_TOKEN change the inventory.
+		d.Source = dashboard.NewAPISource(client, token, os.Getenv("FLEETREEVE_OPERATOR_TOKEN"), os.Getenv("FLEETREEVE_EXEC_TOKEN"), os.Getenv("FLEETREEVE_SECRETS_TOKEN"), os.Getenv("FLEETREEVE_INVENTORY_TOKEN"))
 	}
 	if (o.tlsCert == "") != (o.tlsKey == "") {
 		return fmt.Errorf("-tls-cert and -tls-key must be given together")

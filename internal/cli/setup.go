@@ -149,9 +149,12 @@ type setupAnswers struct {
 	Admin    string
 	Password string // empty: generate
 	Powers   int    // 0 look only, 1 run and roll back, 2 also shell commands
-	Identity string
-	Firewall bool
-	Self     bool // manage this machine as the first host
+	// Inventory: admins change the inventory in the console, and the
+	// server may write the inventory file for it.
+	Inventory bool
+	Identity  string
+	Firewall  bool
+	Self      bool // manage this machine as the first host
 
 	// HashiCorp Vault as certificate authority for hosts (optional).
 	Vault       bool
@@ -307,6 +310,14 @@ func questions(a *asker, o *options) (*setupAnswers, error) {
 			"Also apply now, dry-run and roll back (for accounts with the operator role)",
 			"Also run shell commands on hosts as root (for admin accounts) - only if you really want that in a browser",
 		}, powers)
+		// The inventory in the console: as it is now, unless asked for.
+		was := false
+		if env, err := os.ReadFile(setupEnv); err == nil {
+			was = bytes.Contains(env, []byte("FLEETREEVE_INVENTORY_TOKEN="))
+		}
+		fmt.Println("  Admins can change the inventory in the console: groups, their hosts, modules and variables.")
+		fmt.Println("  The server then gets the right to write inventory.yaml - that one file of your configuration.")
+		ans.Inventory = a.confirm("Change the inventory from the console?", was || o.consoleInventory)
 	}
 
 	fmt.Println("\nAccess to hosts")
@@ -602,11 +613,15 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=%[4]s
+ReadWritePaths=%[4]s%[9]s
 
 [Install]
 WantedBy=multi-user.target
-`, ans.Dir, ans.Identity, bin, setupData, setupTLS, ans.Port, vaultFlags(ans), map[bool]string{true: " fleetreeve-vault.service"}[ans.VaultDeploy])
+`, ans.Dir, ans.Identity, bin, setupData, setupTLS, ans.Port, vaultFlags(ans), map[bool]string{true: " fleetreeve-vault.service"}[ans.VaultDeploy],
+		// With the inventory in the console the configuration is not shut
+		// off as a whole: the file's own permissions say what the server
+		// may write, which is inventory.yaml (see inventoryRights).
+		map[bool]string{true: " " + ans.Dir}[ans.Inventory])
 }
 
 func consoleUnit(ans *setupAnswers, bin string) string {
@@ -854,6 +869,12 @@ func setup(ctx context.Context, o *options) error {
 		}
 	}
 
+	if err := inventoryRights(ans.Dir, gid, ans.Inventory); err != nil {
+		fmt.Printf("  ! the server's right to write the inventory was not set: %v\n", err)
+	} else if ans.Inventory {
+		step("The server may write %s/inventory.yaml: admins change the inventory in the console", ans.Dir)
+	}
+
 	// The server.
 	if ans.Container {
 		def, err := containerDefinition(serverQuadlet(ans, image, uid, gid), serverCommand(ans), false, ans, vaultCA)
@@ -933,6 +954,9 @@ func setup(ctx context.Context, o *options) error {
 		// With Vault there are secrets, which the console's admins manage.
 		if ans.Vault {
 			env += "FLEETREEVE_SECRETS_TOKEN=" + pull.APIToken(secret, "secrets") + "\n"
+		}
+		if ans.Inventory {
+			env += "FLEETREEVE_INVENTORY_TOKEN=" + pull.APIToken(secret, "inventory") + "\n"
 		}
 		if err := os.WriteFile(setupEnv, []byte(env), 0o600); err != nil {
 			return err
@@ -1073,4 +1097,22 @@ func setup(ctx context.Context, o *options) error {
 		return fmt.Errorf("the server is set up, but this machine could not be made its first host: %v", selfErr)
 	}
 	return nil
+}
+
+// inventoryRights gives the server's user the right to write the
+// inventory file, or takes it away: the file gets the user's group and
+// is writable for it. Everything else in the configuration stays root's.
+func inventoryRights(dir string, gid int, on bool) error {
+	p := filepath.Join(dir, "inventory.yaml")
+	st, err := os.Stat(p)
+	if err != nil {
+		return err
+	}
+	if !on {
+		return os.Chmod(p, st.Mode().Perm()&^0o020)
+	}
+	if err := os.Chown(p, -1, gid); err != nil {
+		return err
+	}
+	return os.Chmod(p, st.Mode().Perm()|0o060)
 }

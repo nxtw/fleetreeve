@@ -32,9 +32,10 @@ func NewDemoSource() Source {
 	return demoSource{start: time.Now(), mu: &sync.Mutex{}, queue: map[string][]pull.Action{}, done: map[string][]pull.ActionResult{}}
 }
 
-func (d demoSource) CanAct() bool     { return true }
-func (d demoSource) CanExec() bool    { return true }
-func (d demoSource) CanSecrets() bool { return true }
+func (d demoSource) CanAct() bool       { return true }
+func (d demoSource) CanExec() bool      { return true }
+func (d demoSource) CanSecrets() bool   { return true }
+func (d demoSource) CanInventory() bool { return true }
 
 // demoSecrets stands in for Vault: names and dates, and no values at all.
 var demoSecrets = struct {

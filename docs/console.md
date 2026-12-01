@@ -141,6 +141,19 @@ of its own, `FLEETREEVE_SECRETS_TOKEN` (from `fleetreeve token -api
 secrets`), which `fleetreeve setup` and `fleetreeve vault secrets` put in
 its settings; without it the menu item is not there.
 
+**Inventory.** Where `fleetreeve setup` was told so, admins find
+*Inventory* in the menu: the groups with their hosts, the modules and
+variables each group and host gets, and the hosts themselves. They put
+a host in a group or take it out, give a group a module, set a
+variable, add a host. Nothing is written while they do: *Review and
+save* first shows what the changes mean for every host - which
+resources it gets, and which leave it and are
+[removed from the host](state-and-rollback.md#removal) - and only then
+saves them, in the server's inventory file. See
+[Inventory](inventory.md#in-the-console) for what that takes. The
+console does it with a token of its own, `FLEETREEVE_INVENTORY_TOKEN`
+(from `fleetreeve token -api inventory`).
+
 **Rollback from the console.** A host's panel lists the earlier versions
 the host has kept and the resources on hold, with *Roll back…* and
 *Release…* next to them. After a confirmation the request is queued on the

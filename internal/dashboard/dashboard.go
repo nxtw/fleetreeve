@@ -42,6 +42,10 @@ type Source interface {
 	// own as well (CanSecrets). It cannot read one.
 	Secrets(ctx context.Context, method, path string, body any) ([]byte, error)
 	CanSecrets() bool
+	// Inventory reads the inventory (GET) and changes it (POST), which
+	// needs a token of its own too (CanInventory).
+	Inventory(ctx context.Context, method string, body any) ([]byte, error)
+	CanInventory() bool
 }
 
 type apiSource struct {
@@ -50,6 +54,19 @@ type apiSource struct {
 	operator string // optional: runs and rollbacks
 	exec     string // optional: shell commands
 	secrets  string // optional: secrets
+	inv      string // optional: the inventory
+}
+
+func (a apiSource) CanInventory() bool { return a.inv != "" }
+
+func (a apiSource) Inventory(ctx context.Context, method string, body any) ([]byte, error) {
+	if a.inv == "" {
+		return nil, fmt.Errorf("this console was not set up to change the inventory")
+	}
+	if method == http.MethodGet {
+		return a.client.Get(ctx, "/v1/inventory", a.inv)
+	}
+	return a.client.Send(ctx, method, "/v1/inventory", a.inv, body)
 }
 
 func (a apiSource) CanSecrets() bool { return a.secrets != "" }
@@ -86,8 +103,8 @@ func (a apiSource) Send(ctx context.Context, method, path string, body any) ([]b
 // NewAPISource reads from a fleetreeve server with its read token. With the
 // operator token as well, the console can ask nodes to roll resources
 // back; without it, it stays strictly read-only.
-func NewAPISource(client *pull.Client, readToken, operatorToken, execToken, secretsToken string) Source {
-	return apiSource{client, readToken, operatorToken, execToken, secretsToken}
+func NewAPISource(client *pull.Client, readToken, operatorToken, execToken, secretsToken, inventoryToken string) Source {
+	return apiSource{client, readToken, operatorToken, execToken, secretsToken, inventoryToken}
 }
 
 // Sample is one point of the fleet's history as seen by this dashboard.
@@ -252,7 +269,7 @@ func (d *Dashboard) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		u, _ := d.identify(r)
 		writeJSON(w, http.StatusOK, map[string]any{"user": u.Name, "role": u.Role, "login": d.Users != nil, "can_act": d.canAct(r),
-			"can_exec": d.canExec(r), "can_manage": u.Role == RoleAdmin, "can_secrets": d.canSecrets(r), "min_password": MinPassword, "must_change": u.MustChange})
+			"can_exec": d.canExec(r), "can_manage": u.Role == RoleAdmin, "can_secrets": d.canSecrets(r), "can_inventory": d.canInventory(r), "min_password": MinPassword, "must_change": u.MustChange})
 	})
 	mux.HandleFunc("GET /api/users", d.listUsers)
 	mux.HandleFunc("POST /api/users", d.addUser)
@@ -262,6 +279,8 @@ func (d *Dashboard) Handler() http.Handler {
 	mux.HandleFunc("GET /api/secrets", d.listSecrets)
 	mux.HandleFunc("PUT /api/secrets/{name...}", d.setSecret)
 	mux.HandleFunc("DELETE /api/secrets/{name...}", d.removeSecret)
+	mux.HandleFunc("GET /api/inventory", d.getInventory)
+	mux.HandleFunc("POST /api/inventory", d.changeInventory)
 	mux.HandleFunc("GET /api/hosts/{name}", d.host)
 	mux.HandleFunc("GET /api/history", d.history)
 	mux.HandleFunc("POST /api/run", d.run)

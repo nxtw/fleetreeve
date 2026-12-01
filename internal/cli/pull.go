@@ -167,8 +167,8 @@ func serve(ctx context.Context, o *options) error {
 // token prints the pull tokens of hosts.
 func token(o *options) error {
 	if o.api != "" {
-		if o.api != "read" && o.api != "operator" && o.api != "exec" && o.api != "secrets" && o.api != "admin" {
-			return fmt.Errorf("-api must be read, operator, exec, secrets or admin")
+		if o.api != "read" && o.api != "operator" && o.api != "exec" && o.api != "secrets" && o.api != "inventory" && o.api != "admin" {
+			return fmt.Errorf("-api must be read, operator, exec, secrets, inventory or admin")
 		}
 		if o.secretFile == "" {
 			return fmt.Errorf("usage: fleetreeve token -secret-file <file> -api read|admin")
