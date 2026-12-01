@@ -267,3 +267,13 @@ func busyboxAddUser(ctx *core.Ctx, r *core.Resource) error {
 	}
 	return nil
 }
+
+// Leaving says, for `fleetreeve types`, what happens to a resource that
+// leaves the manifest.
+func (userType) Leaving() string {
+	return "An account that fleetreeve created is deleted. One that existed already is left."
+}
+
+func (groupType) Leaving() string {
+	return "A group that fleetreeve created is deleted. One that existed already is left."
+}

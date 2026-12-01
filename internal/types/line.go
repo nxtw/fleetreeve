@@ -1,6 +1,7 @@
 package types
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,6 +27,9 @@ func (lineType) Schema() core.Schema {
 		"match":  {Kind: core.String, Doc: "Regular expression; the last matching line is replaced (present) or all matching lines are removed (absent)."},
 		"ensure": {Kind: core.String, Default: "present", Enum: []string{"present", "absent"}},
 		"create": {Kind: core.Bool, Doc: "Create the file if it does not exist."},
+		// The line by its SHA-256, for taking away a line that left the
+		// manifest without the state having to hold what it said.
+		"line_sha256": {Kind: core.String, Internal: true},
 	}
 }
 
@@ -36,7 +40,7 @@ func (lineType) Validate(r *core.Resource) error {
 	if strings.Contains(r.Str("line"), "\n") {
 		return fmt.Errorf("line must not contain a newline")
 	}
-	if !r.Has("line") && (r.Str("ensure") == "present" || !r.Has("match")) {
+	if !r.Has("line") && (r.Str("ensure") == "present" || !(r.Has("match") || r.Has("line_sha256"))) {
 		return fmt.Errorf("line is required")
 	}
 	if m := r.Str("match"); m != "" {
@@ -89,9 +93,10 @@ func (lineType) edit(ctx *core.Ctx, r *core.Resource) (old, new string, err erro
 		re = regexp.MustCompile(m)
 	}
 	if r.Str("ensure") == "absent" {
+		digest := r.Str("line_sha256")
 		kept := lines[:0:0]
 		for _, l := range lines {
-			if (r.Has("line") && l == want) || (re != nil && re.MatchString(l)) {
+			if (r.Has("line") && l == want) || (re != nil && re.MatchString(l)) || (digest != "" && lineDigest(l) == digest) {
 				continue
 			}
 			kept = append(kept, l)
@@ -143,4 +148,26 @@ func (t lineType) Apply(ctx *core.Ctx, r *core.Resource, _ []core.Change) error 
 		return err
 	}
 	return atomicWrite(ctx, r.Str("path"), []byte(new), "", 0, false)
+}
+
+func lineDigest(l string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(l))) }
+
+// Brought: the line is there because fleetreeve wrote it, at some time.
+func (lineType) Brought(_ *core.Ctx, r *core.Resource, _ []core.Change, ever bool, _ func(string) bool) bool {
+	return ever && r.Str("ensure") != "absent" && r.Has("line")
+}
+
+// Absent takes the line out again. The state gets the line's digest, not
+// the line: what a line says can be a password.
+func (lineType) Absent(r *core.Resource) map[string]any {
+	if !r.Has("line") || r.Str("ensure") == "absent" {
+		return nil
+	}
+	return map[string]any{"path": r.Str("path"), "ensure": "absent", "line_sha256": lineDigest(r.Str("line"))}
+}
+
+// Leaving says, for `fleetreeve types`, what happens to a resource that
+// leaves the manifest.
+func (lineType) Leaving() string {
+	return "A line that fleetreeve wrote is taken out of the file again."
 }

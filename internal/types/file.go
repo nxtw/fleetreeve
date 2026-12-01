@@ -123,6 +123,12 @@ func (fileType) Absent(r *core.Resource) map[string]any {
 	return map[string]any{"path": r.Str("path"), "ensure": "absent"}
 }
 
+// AbsentAll also removes what a directory holds that fleetreeve did not put
+// there.
+func (fileType) AbsentAll(r *core.Resource) map[string]any {
+	return map[string]any{"path": r.Str("path"), "ensure": "absent", "force": true}
+}
+
 // maxSnapshot bounds the file content kept for a rollback.
 const maxSnapshot = 32 << 20
 
@@ -546,4 +552,10 @@ func idName(id int, group bool) string {
 		return u.Username
 	}
 	return s
+}
+
+// Leaving says, for `fleetreeve types`, what happens to a resource that
+// leaves the manifest.
+func (fileType) Leaving() string {
+	return "A file, link or directory that fleetreeve created is deleted. A directory that holds files fleetreeve did not put there stays, unless the resource says remove: all."
 }

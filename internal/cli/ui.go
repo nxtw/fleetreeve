@@ -157,7 +157,7 @@ func (o *hostOut) result(r engine.Result) {
 		case "forget":
 			parts = append(parts, u.c(dim, "no longer in the manifest; left as it is and no longer tracked"))
 		case "keep":
-			parts = append(parts, u.c(dim, "no longer in the manifest; it holds files that are not fleetreeve's, so it is left with them and no longer tracked"))
+			parts = append(parts, u.c(dim, "no longer in the manifest; it is data, or holds files that are not fleetreeve's, so it stays and is no longer tracked (remove: all on the resource takes it too)"))
 		}
 		for _, c := range r.Changes {
 			parts = append(parts, fmt.Sprintf("%s: %s → %s", c.Prop, c.From, c.To))

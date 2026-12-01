@@ -41,10 +41,13 @@ resources:
 `fleetreeve types <name>` for the attributes of each.
 
 **Metaparameters** (any resource): `require`, `before`, `notify`,
-`subscribe`, `when`, `each`, `rollback`, `export`. References are written
+`subscribe`, `when`, `each`, `rollback`, `export`, `remove`. References are written
 `type[title]`. `export` offers a resource to other hosts instead of
 applying it, and `collect:` takes such resources in; see
-[Exported resources](exported-resources.md).
+[Exported resources](exported-resources.md). `remove` says what happens
+to the resource on a host when it leaves the manifest - `all`, `nothing`
+or the default, which removes it and keeps data; see
+[Removal](state-and-rollback.md#removal).
 
 **Conditions** (`when:`) decide per host whether a resource or an include
 applies: `when: facts.os.family == "redhat"`. See

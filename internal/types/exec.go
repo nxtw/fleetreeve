@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/nxtw/fleetreeve/internal/core"
@@ -29,7 +30,7 @@ func (execType) Schema() core.Schema {
 		"cwd":         {Kind: core.String, Doc: "Working directory."},
 		"env":         {Kind: core.Map, Doc: "Extra environment variables."},
 		"timeout":     {Kind: core.Int, Default: 300, Doc: "Seconds before the command is killed."},
-		"undo":        {Kind: core.String, Doc: "Command that undoes this one. Run once when the resource leaves the manifest, on a host where fleetreeve ran the command. It is kept in the host's state, so no secrets in it, and it runs without this resource's env."},
+		"undo":        {Kind: core.String, Doc: "Command that undoes this one, or none when there is nothing to undo. Run once when the resource leaves the manifest, on a host where fleetreeve ran the command. It is kept in the host's state, so no secrets in it, and it runs without this resource's env."},
 	}
 }
 
@@ -97,21 +98,36 @@ func (t execType) Refresh(ctx *core.Ctx, r *core.Resource, applied []core.Change
 // Brought: a command that fleetreeve ran here at some time, and that says how
 // it is undone.
 func (execType) Brought(_ *core.Ctx, r *core.Resource, _ []core.Change, ever bool, _ func(string) bool) bool {
-	return ever && r.Str("undo") != ""
+	return ever && undoOf(r) != ""
 }
 
 // Absent is the command that undoes this one, if it names one. It does
 // not get the exec's env: what is kept here is kept in the host's state,
 // and env is where secrets are handed to a command.
 func (execType) Absent(r *core.Resource) map[string]any {
-	if r.Str("undo") == "" {
+	if undoOf(r) == "" {
 		return nil
 	}
-	a := map[string]any{"command": r.Str("undo")}
+	a := map[string]any{"command": undoOf(r)}
 	for _, k := range []string{"cwd", "timeout"} {
 		if v, ok := r.Attrs[k]; ok {
 			a[k] = v
 		}
 	}
 	return a
+}
+
+// undoOf is the command that undoes r: nothing when it names none, or
+// says that there is nothing to undo.
+func undoOf(r *core.Resource) string {
+	if u := strings.TrimSpace(r.Str("undo")); u != "none" {
+		return u
+	}
+	return ""
+}
+
+// Leaving says, for `fleetreeve types`, what happens to a resource that
+// leaves the manifest.
+func (execType) Leaving() string {
+	return "The command given as undo is run, on a host where fleetreeve ran the exec. Without undo nothing is done."
 }

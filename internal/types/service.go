@@ -250,3 +250,9 @@ func (serviceType) Absent(r *core.Resource) map[string]any {
 	}
 	return a
 }
+
+// Leaving says, for `fleetreeve types`, what happens to a resource that
+// leaves the manifest.
+func (serviceType) Leaving() string {
+	return "A service that fleetreeve set going is stopped and taken out of the boot: one it found stopped and not enabled, or whose unit fleetreeve created or installed. One that was in use already is left."
+}

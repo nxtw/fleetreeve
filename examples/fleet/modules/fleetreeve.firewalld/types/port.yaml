@@ -1,6 +1,10 @@
 # Used as:   - fleetreeve.firewalld.port: 8080/tcp
-description: A port in firewalld, open or closed, both now and after a reload.
+description: A port in firewalld, open or closed, both now and after a reload - for everyone, or for the addresses you name.
 params:
   ensure: {default: open, description: "open or closed."}
   zone: {description: "The zone; firewalld's default zone when omitted."}
+  source: {description: "Open the port for this address or network only (192.0.2.10, 192.0.2.0/24, 2001:db8::/32); several are separated by commas. The addresses listed are the only ones let in this way: one that is taken off the list is shut out again, and the port is closed if it was open to everyone. Without it the port is open to everyone."}
+  optional: {type: bool, default: false, description: "true: do nothing on a host where firewalld is not running, instead of failing there. For a rule that should hold wherever firewalld happens to be in use."}
 script: port.sh
+# Off a host: the port is closed again, and the rules for its addresses go.
+remove: {ensure: closed}

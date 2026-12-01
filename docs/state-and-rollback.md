@@ -11,39 +11,18 @@ $ fleetreeve plan site.yaml
   ~ file[/etc/app.conf]  content: sha256:92e7… → sha256:f787…  (changed outside fleetreeve)
   - file[/etc/app.d/old.conf]  no longer in the manifest, ensure: file → absent
   - file[/etc/hosts]  no longer in the manifest; left as it is and no longer tracked
-  - file[/var/lib/app]  no longer in the manifest; it holds files that are not fleetreeve's, so it is left with them and no longer tracked
+  - file[/var/lib/app]  no longer in the manifest; it is data, or holds files that are not fleetreeve's, so it stays and is no longer tracked (remove: all on the resource takes it too)
 ```
 
 - **Only what fleetreeve created is removed.** State records whether fleetreeve
   brought a resource into existence or found it already there. A package
   that was installed before fleetreeve managed it, or a file that already
   existed, is left as it is and simply no longer tracked.
-- **What removing means, by type.** A `file`, `package`, `user` or `group`
-  that fleetreeve created is deleted. A `service` is stopped and taken out
-  of the boot when it is fleetreeve's: it found the service stopped and not
-  enabled and set it going, or the service's unit is a file fleetreeve
-  created. An `exec` is undone by the command it names as `undo`, on a
-  host where fleetreeve ran the exec; without `undo` it is only forgotten,
-  as a `line` is.
-
-  ```yaml
-  - exec: install the agent
-    command: curl -fsSL https://example.com/agent -o /usr/local/bin/agent && chmod 0755 /usr/local/bin/agent
-    creates: /usr/local/bin/agent
-    undo: rm -f /usr/local/bin/agent
-  ```
-
-  So a host that leaves a group loses what the group gave it: the service
-  is stopped, then its unit, configuration, program and user are removed.
-  The `undo` command is kept in the host's state, so put no secrets in
-  it; it runs in the exec's `cwd` but without its `env`, which is not
-  kept.
-- Removal runs in reverse order of creation (a service before its unit,
-  files before their directory). **A directory that still holds files
-  fleetreeve did not put there is kept** with those files, and no longer
-  tracked: that is, as a rule, data - a database, collected logs - and
-  whether it may go is for you to say (`rm -r`). `plan` shows which
-  directories would stay.
+- **Every type can be removed**; see [Removal](#removal) below. A host
+  that leaves a group loses what the group gave it.
+- **Data stays, unless you say otherwise.** A directory with files in it
+  that fleetreeve did not put there, a database: these are kept and no
+  longer tracked, and the run says so.
 - **Drift is attributed.** If the manifest is unchanged since the last apply
   but the node differs, the change is flagged `(changed outside fleetreeve)`.
 - **State lives on the node**, not on the controller: `/var/lib/fleetreeve/state/`
@@ -51,8 +30,12 @@ $ fleetreeve plan site.yaml
   There is no backend to configure, and a laptop and a CI job share the same
   state. An apply takes a lock on the node; a second concurrent apply fails
   immediately rather than interleaving. `plan` needs no lock.
-- State holds resource names, a digest of the desired attributes and
-  timestamps — never attribute values, so no file contents or secrets.
+- State holds resource names, a digest of the desired attributes,
+  timestamps, and what it takes to remove a resource again: a path, a
+  name, the `undo` of an exec, the parameters of a module's type. It
+  never holds file contents or a line's text, and nothing that had a
+  secret in it: a parameter with a secret is left out, and the removal
+  is done without it.
 - There is one state per manifest **name** and inventory host
   (`site@web1.example.com.json`). The name is the top-level `name:` key, or else the
   file name (`site.yaml` → `site`). Two different manifests applied
@@ -64,6 +47,69 @@ fleetreeve state site.yaml                         # what is tracked on each hos
 fleetreeve state rm site.yaml 'file[/etc/motd]'    # stop tracking; leave it in place
 fleetreeve apply -no-prune site.yaml               # this run: remove nothing
 ```
+
+## Removal
+
+Removing is not an extra: every resource type says what taking it away
+means, and fleetreeve does that when a resource leaves a host's
+configuration - because you deleted it from the manifest, because a
+condition no longer holds, or because the host left the group that gave
+it. `fleetreeve types <type>` says it for each type.
+
+| Type | When it leaves the manifest |
+| --- | --- |
+| `file` | A file, link or directory that fleetreeve created is deleted. A directory that holds files fleetreeve did not put there stays. |
+| `line` | A line that fleetreeve wrote is taken out of the file again. |
+| `package` | A package that fleetreeve installed is uninstalled. |
+| `user`, `group` | An account or group that fleetreeve created is deleted. |
+| `service` | A service that fleetreeve set going is stopped and taken out of the boot: one it found stopped and not enabled, or whose unit is a file fleetreeve created or comes from a package fleetreeve installed. |
+| `exec` | The command it names as `undo` is run, on a host where fleetreeve ran the exec. |
+| a module's type | What the type's module says: as a rule the resource is applied once more with the parameters that take it away (`ensure: absent`). A composite type goes as the resources it is made of. |
+
+Removal runs in reverse order of creation: a service is stopped before
+its unit is deleted, files go before their directory, the user last.
+systemd is told to read its units again when one was removed.
+
+An `exec` is the one type fleetreeve cannot undo by itself, so it says how:
+
+```yaml
+- exec: install the agent
+  command: curl -fsSL https://example.com/agent -o /usr/local/bin/agent && chmod 0755 /usr/local/bin/agent
+  creates: /usr/local/bin/agent
+  undo: rm -f /usr/local/bin/agent     # or  undo: none  when it leaves nothing behind
+```
+
+`undo` runs in the exec's `cwd` but without its `env`, which is not
+kept. In your own manifests an exec without `undo` is only forgotten; in
+a [module](module-development.md#removal) it is required.
+
+### Data, and saying otherwise
+
+What is data stays by default: a slip in an inventory should not be able
+to drop a database. Any resource can say what leaving means for it, with
+`remove`:
+
+```yaml
+- file: /var/lib/app
+  ensure: directory
+  remove: all          # when this leaves, delete it with everything in it
+
+- fleetreeve.postgresql.database: reports
+  remove: all          # ... and drop the database
+
+- package: htop
+  remove: nothing      # leave it installed, just stop managing it
+```
+
+| `remove:` | |
+| --- | --- |
+| *(not given)*, `default` | The resource is removed; data it holds, or is, stays. |
+| `all` | The data goes too. |
+| `nothing` | The resource is left exactly as it is, and no longer tracked. |
+
+On a use of a composite type, `remove` holds for everything the type is
+made of. `plan` shows what would be removed and what would stay, before
+anything happens; `fleetreeve apply -no-prune` removes nothing for one run.
 
 ## Rollback
 

@@ -4,6 +4,7 @@ resources:
   - exec: fleetreeve.gitlab_runner supports the Red Hat family only
     command: 'echo "this host is {{ .facts.os.pretty }}" >&2; exit 1'
     unless: "false"
+    undo: none
     when: facts.os.family != "redhat"
 
   # GitLab's own package repository, exactly as their install script
@@ -80,6 +81,7 @@ resources:
   - exec: fleetreeve.gitlab_runner cannot both write and register runners
     command: 'echo "set gitlab_runners or gitlab_runner_register on a host, not both" >&2; exit 1'
     unless: "false"
+    undo: none
     when: gitlab_runners and gitlab_runner_register
 
   - service: gitlab-runner

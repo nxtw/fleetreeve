@@ -2,6 +2,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -136,6 +137,17 @@ func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err 
 		defer store.Save()
 		st = store.File
 	}
+	// A module type of which the host still has resources, but that no
+	// longer comes with the catalog: the state kept it, to remove them.
+	for name, def := range st.Types {
+		if _, comes := cat.Types[name]; comes || def == nil {
+			continue
+		}
+		def.Name = name
+		if t, err := types.NewScript(def); err == nil {
+			core.Register(t)
+		}
+	}
 	count := func(res Result) {
 		sum.Total++
 		switch res.Status {
@@ -229,10 +241,16 @@ func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err 
 		res.Millis = time.Since(t0).Milliseconds()
 		res.Drifted = len(res.Changes) > 0 && prev != nil && prev.Digest == digest
 		if !ctx.Plan && (res.Status == OK || res.Status == Changed) {
-			st.Resources[res.ID] = record(ctx, r, res, prev, digest, i, func(id string) bool {
+			st.Resources[res.ID] = record(ctx, r, res, prev, digest, i, cat.Mask, func(id string) bool {
 				e := st.Resources[id]
 				return e != nil && e.Created
 			})
+			if def := cat.Types[r.Type]; def != nil {
+				if st.Types == nil {
+					st.Types = map[string]*core.TypeDef{}
+				}
+				st.Types[r.Type] = def
+			}
 		}
 		res.applied(st.Resources[res.ID])
 		count(res)
@@ -322,15 +340,19 @@ func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err 
 		if e.Type == "file" {
 			path, _ = e.Absent["path"].(string)
 		}
+		forced, _ := e.Absent["force"].(bool)
 		switch {
+		case e.Keep:
+			res.Orphan = "keep"
 		case !e.Created || e.Absent == nil:
-		case path != "" && holdsOthers(path, gone):
+		case path != "" && !forced && holdsOthers(path, gone):
 			// A directory with files in it that are not fleetreeve's - data, as
 			// a rule - is not fleetreeve's to delete.
 			res.Orphan = "keep"
 		default:
 			res.Orphan = "remove"
 			r := &core.Resource{Type: e.Type, Title: e.Title, Attrs: e.Absent}
+			withoutSecrets(r)
 			if err := core.Normalize(r); err != nil {
 				res.Status, res.Error = Failed, err.Error()
 			} else {
@@ -353,6 +375,18 @@ func Run(ctx *core.Ctx, cat *core.Catalog, emit func(Result)) (sum Summary, err 
 			delete(st.Resources, id)
 			if cat.Name != "" {
 				os.RemoveAll(versionDir(key, id)) // nothing left to roll back to
+			}
+		}
+	}
+	// A module type is kept for as long as something here is of it.
+	if !ctx.Plan {
+		for name := range st.Types {
+			used := false
+			for _, e := range st.Resources {
+				used = used || e.Type == name
+			}
+			if !used {
+				delete(st.Types, name)
 			}
 		}
 	}
@@ -394,7 +428,7 @@ func isUnit(path string) bool {
 
 // record builds the state entry of a resource that is now in its desired
 // state.
-func record(ctx *core.Ctx, r *core.Resource, res Result, prev *state.Entry, digest string, order int, created func(string) bool) *state.Entry {
+func record(ctx *core.Ctx, r *core.Resource, res Result, prev *state.Entry, digest string, order int, secrets []string, created func(string) bool) *state.Entry {
 	e := &state.Entry{Type: r.Type, Title: r.Title, Digest: digest, Order: order}
 	if prev != nil {
 		e.Created, e.Changed = prev.Created, prev.Changed
@@ -418,10 +452,43 @@ func record(ctx *core.Ctx, r *core.Resource, res Result, prev *state.Entry, dige
 		}
 		e.Created = b.Brought(ctx, r, applied, e.Changed != "", created)
 	}
-	if rm, ok := t.(core.Remover); ok && e.Created {
+	all := r.Remove == core.RemoveAll
+	if k, ok := t.(core.Keeper); ok && e.Created && r.Remove != core.RemoveNothing {
+		e.Keep = k.Keeps(r, all)
+	}
+	if rm, ok := t.(core.Remover); ok && e.Created && !e.Keep && r.Remove != core.RemoveNothing {
 		e.Absent = rm.Absent(r)
+		if full, ok := t.(core.FullRemover); ok && all {
+			e.Absent = full.AbsentAll(r)
+		}
+		// The state is no place for secrets. A parameter that holds one is
+		// left out, and the removal is done without it; a command that
+		// holds one is not written down at all.
+		for k, v := range e.Absent {
+			if holdsSecret(v, secrets) {
+				delete(e.Absent, k)
+				if r.Type == "exec" {
+					e.Absent = nil
+				}
+			}
+		}
 	}
 	return e
+}
+
+// holdsSecret reports whether v has one of the catalog's secrets in it.
+func holdsSecret(v any, secrets []string) bool {
+	if len(secrets) == 0 || v == nil {
+		return false
+	}
+	b, _ := json.Marshal(v)
+	plain := fmt.Sprint(v)
+	for _, s := range secrets {
+		if s != "" && (strings.Contains(plain, s) || strings.Contains(string(b), s)) {
+			return true
+		}
+	}
+	return false
 }
 
 // run checks one resource and, unless planning, applies and refreshes it.
@@ -550,4 +617,22 @@ func masked(r Result, secrets []string) Result {
 		r.Changes = changes
 	}
 	return r
+}
+
+// withoutSecrets makes a removal declarable whose required parameters
+// were left out of the state because they held a secret: they are given
+// as empty. A type does not need a password to take something away.
+func withoutSecrets(r *core.Resource) {
+	t, ok := core.Lookup(r.Type)
+	if !ok || r.Attrs == nil {
+		return
+	}
+	for name, a := range t.Schema() {
+		if _, set := r.Attrs[name]; set || !a.Required || a.NameVar {
+			continue
+		}
+		if zero, err := core.Coerce(a.Kind, map[core.Kind]any{core.String: "", core.Int: 0, core.Bool: false, core.List: []any{}, core.Map: map[string]any{}}[a.Kind]); err == nil {
+			r.Attrs[name] = zero
+		}
+	}
 }

@@ -62,6 +62,7 @@ func StateName(manifest string) (string, error) {
 }
 
 type compiler struct {
+	remove     string // what the declaration being compiled says about leaving the manifest
 	in         Input
 	invVars    map[string]any
 	invData    map[string]any
@@ -481,7 +482,26 @@ func (c *compiler) decl(m *Manifest, d *Decl, data map[string]any) error {
 					return fail("rollback: %v", err)
 				}
 			}
-			if err := c.emit(d.Type, title, attrs.(map[string]any), rels, rollback, scope, origin, filepath.Dir(m.Path)); err != nil {
+			// What the resource says about leaving; what a type is made of
+			// takes it from the use of the type unless it says otherwise.
+			outer := c.remove
+			if rm, set := d.Meta["remove"]; set {
+				v, err := renderAny(rm, scope)
+				if err != nil {
+					return fail("remove: %v", err)
+				}
+				switch s := fmt.Sprint(v); s {
+				case core.RemoveAll, core.RemoveNothing:
+					c.remove = s
+				case "default":
+					c.remove = ""
+				default:
+					return fail("remove: %q is not one of all (when this leaves the manifest it is removed with the data it holds), nothing (it is left as it is) or default (it is removed, data is kept)", s)
+				}
+			}
+			err = c.emit(d.Type, title, attrs.(map[string]any), rels, rollback, scope, origin, filepath.Dir(m.Path))
+			c.remove = outer
+			if err != nil {
 				return err
 			}
 		}
@@ -507,6 +527,7 @@ func (c *compiler) emit(typ, title string, attrs map[string]any, rels map[string
 		Attrs:   merge(attrs), // copy: one map per resource
 		Require: append([]string(nil), rels["require"]...),
 		Notify:  append([]string(nil), rels["notify"]...),
+		Remove:  c.remove,
 	}
 	if err := core.Normalize(r); err != nil {
 		return fmt.Errorf("%s: %s: %v", origin, r.ID(), err)

@@ -29,6 +29,19 @@ type TypeDef struct {
 	Params  map[string]ParamDef `json:"params,omitempty"`
 	Script  string              `json:"script"`            // the program text
 	Refresh bool                `json:"refresh,omitempty"` // it reacts to notifications
+	// How a resource of the type is taken from a host that it leaves the
+	// manifest of, and how when the resource says `remove: all`.
+	Remove    *Removal `json:"remove,omitempty"`
+	RemoveAll *Removal `json:"remove_all,omitempty"`
+}
+
+// Removal is what a script type says about taking a resource away.
+type Removal struct {
+	// Mode is "params" (the resource is applied once more, with Params in
+	// place of what it had), "keep" (the resource is data: it stays) or
+	// "none" (it leaves nothing on a host).
+	Mode   string         `json:"mode"`
+	Params map[string]any `json:"params,omitempty"`
 }
 
 // KindOf maps a parameter type name to a Kind.

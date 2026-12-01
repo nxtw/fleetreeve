@@ -1,5 +1,5 @@
 name: fleetreeve.gitlab_runner
-version: 0.1.0
+version: 0.1.2
 description: GitLab Runner from GitLab's own repository, with its runners configured from data.
 
 # Defaults; a project's data overrides them. See README.md.

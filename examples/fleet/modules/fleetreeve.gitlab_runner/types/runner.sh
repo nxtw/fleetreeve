@@ -133,10 +133,14 @@ check)
     [ "$was" = "$(settings)" ] || echo "settings: $was -> $(settings)"
     ;;
 apply)
-    command -v gitlab-runner >/dev/null || die "gitlab-runner is not installed"
     if [ "$want" = absent ]; then
+        # Without the tokens of the resource: what is needed was kept on
+        # the host when the runner was registered.
         t=$(saved_token)
-        ! registered || unregister
+        if registered; then
+            command -v gitlab-runner >/dev/null || die "gitlab-runner is not installed"
+            unregister
+        fi
         if created_here && [ -n "$t" ]; then
             api_auth='' api DELETE /runners "token=$t"
             rm -f "$body"
@@ -145,6 +149,7 @@ apply)
         rm -f "$token_file" "$settings_file"
         exit 0
     fi
+    command -v gitlab-runner >/dev/null || die "gitlab-runner is not installed"
     mkdir -p "$dir"
     if [ -n "$token" ]; then
         [ "$token" = "$(saved_token)" ] || printf '%s\n' "$token" > "$token_file"

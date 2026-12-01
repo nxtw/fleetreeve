@@ -119,6 +119,12 @@ Each entry of `gitlab_runners`:
 
 ## Things to know
 
+- **Taking it off a host again.** A `fleetreeve.gitlab_runner.runner`
+  that leaves the configuration is unregistered, and deleted in GitLab
+  where fleetreeve created it there; that works from what is kept on the
+  host, without the tokens. Taking the module off a host stops the
+  runner and removes the package fleetreeve installed. It takes
+  fleetreeve 0.5.0.
 - **The tokens are secrets and sit in your data in plain text.** fleetreeve keeps
   `config.toml` out of diffs and reports (`sensitive`), and the file is
   readable by root only, but the data file is as readable as your
