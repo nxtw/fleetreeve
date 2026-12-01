@@ -134,6 +134,11 @@ Things to know:
   server's; the file as it was before each of the last twenty changes
   is kept on the server, in `inventory-before` in its data directory
   (`/var/lib/fleetreeve-server`).
+- **What a host has already** is listed with it: every module its
+  configuration includes as things are saved, and what gives it - a
+  line of the manifest, a group or the host in the inventory, or
+  another module that builds on it. Modules the manifest gives are
+  changed in the manifest, not here.
 - **Hosts follow at their next run**, as with a change by hand.
 - **A variable's value** is typed as text, or as JSON for anything
   else: `8080`, `true`, `["a", "b"]`. The data files (`data/`) are not
