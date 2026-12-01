@@ -219,14 +219,21 @@ type IncludedModule struct {
 // IncludedModules lists the module roles a host's configuration
 // includes, in the order they are included, each once.
 func IncludedModules(in Input) ([]IncludedModule, error) {
+	mods, _, err := ModuleUse(in)
+	return mods, err
+}
+
+// ModuleUse is IncludedModules, and also names the resource types of
+// modules that the host's configuration uses, sorted.
+func ModuleUse(in Input) ([]IncludedModule, []string, error) {
 	in.Facts, _ = wholeNumbers(in.Facts).(map[string]any)
 	in.Extra, _ = wholeNumbers(in.Extra).(map[string]any)
 	c, _, err := newCompiler(in)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := c.manifest(in.Manifest, nil, nil); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	dir := ""
 	if abs, err := filepath.Abs(in.Manifest); err == nil {
@@ -242,7 +249,21 @@ func IncludedModules(in Input) ([]IncludedModule, error) {
 			out = append(out, m)
 		}
 	}
-	return out, nil
+	types := map[string]bool{}
+	for name := range c.used {
+		types[name] = true
+	}
+	for id := range c.composites {
+		if name, _, ok := strings.Cut(id, "["); ok {
+			types[name] = true
+		}
+	}
+	names := make([]string, 0, len(types))
+	for name := range types {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return out, names, nil
 }
 
 // newCompiler prepares a compilation: the host's inventory variables and

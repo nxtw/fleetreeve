@@ -18,6 +18,7 @@ same port as the node endpoints. The full reference is
 | `GET /v1/actions` | requests waiting for hosts, and what hosts carried out lately (with command output) | operator |
 | `GET /v1/inventory` | the inventory as it is written, the modules to choose from, and whether the server may write the file | inventory |
 | `POST /v1/inventory` | change it: `{"version": "...", "changes": [...]}`; with `"dry_run": true` only say what it means for each host. See [Inventory](inventory.md#in-the-console) | inventory |
+| `GET /v1/modules` | the modules installed in the project: where each came from, which hosts have it, its types, and its settings with where the project sets them | inventory |
 | `GET /v1/secrets` | the names of the [secrets](secrets.md) and when each was last set; never a value | secrets |
 | `PUT /v1/secrets/{name}` | set a secret: `{"value": "..."}` | secrets |
 | `DELETE /v1/secrets/{name}` | remove one | secrets |

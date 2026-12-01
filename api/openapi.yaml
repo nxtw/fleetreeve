@@ -371,6 +371,68 @@ paths:
         "401": {description: Not the inventory or admin token.}
         "409": {description: "The file changed since `version`, or the server may not write it."}
         "422": {description: The change cannot be made as asked.}
+  /v1/modules:
+    get:
+      tags: [management]
+      summary: The modules installed in the project
+      description: |
+        What each module is and where it was fetched from, the hosts that
+        have it and what gives it to them, the resource types it brings,
+        and its settings: their defaults, and where the project gives
+        them another value, for which hosts. Values are as they are
+        written, so a secret shows as the template that asks for it.
+        Needs the `inventory` or the `admin` token.
+      security: [{inventory: []}, {admin: []}]
+      responses:
+        "200":
+          description: The modules.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hosts: {type: integer, description: How many hosts were looked at.}
+                  unknown: {type: array, items: {type: string}, description: Hosts whose configuration could not be worked out.}
+                  modules:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        version: {type: string}
+                        description: {type: string}
+                        source: {type: string, description: "Where it was fetched from (modules.lock)."}
+                        pinned: {type: string, description: The version asked for there.}
+                        commit: {type: string}
+                        roles: {type: array, items: {type: string}}
+                        types: {type: array, items: {type: object}, description: "The resource types it brings, with their parameters."}
+                        settings:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              name: {type: string}
+                              description: {type: string}
+                              default: {}
+                              set:
+                                type: array
+                                description: Where the project gives it another value.
+                                items:
+                                  type: object
+                                  properties:
+                                    where: {type: string}
+                                    value: {}
+                                    hosts: {type: array, items: {type: string}}
+                        used_by:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              host: {type: string}
+                              role: {type: string}
+                              from: {type: string}
+                              direct: {type: boolean}
+        "401": {description: Not the inventory or admin token.}
   /v1/secrets:
     get:
       tags: [management]
