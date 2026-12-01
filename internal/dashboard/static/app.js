@@ -144,10 +144,13 @@ function legendItems(target, withCounts, c) {
 
 function renderMatrix() {
   const groups = new Map();
+  // A host shows under every role it has, not only its first: a role
+  // that is some host's second would otherwise not be there at all.
   for (const h of hosts) {
-    const g = h.groups[0] || "ungrouped";
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(h);
+    for (const g of h.groups.length ? h.groups : ["ungrouped"]) {
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(h);
+    }
   }
   const blocks = [...groups.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([name, list]) => {
     list.sort((a, b) => RANK[a.state] - RANK[b.state] || a.name.localeCompare(b.name));
