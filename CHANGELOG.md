@@ -4,6 +4,13 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.6.1
+
+- **Fixed: the console's overview left roles out.** "Every host, by
+  role" showed each host under its first group only, so a group that
+  was no host's first was not there at all. A host now shows under
+  every group it is in.
+
 ## 0.6.0
 
 - **New: the inventory in the console.** Admins find *Inventory* in the
