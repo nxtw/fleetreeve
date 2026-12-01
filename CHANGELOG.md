@@ -4,6 +4,17 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.7.0
+
+- **New: a Modules page in the console.** Every module installed in
+  the project: what it does, the version that was fetched and from
+  where, which hosts have it and what gives it to them, the resource
+  types it brings, and its settings - the module's own value of each,
+  and every place where the project gives it another one, with the
+  hosts that get it. It comes with the inventory in the console
+  (`fleetreeve setup -console-inventory`) and is for admins. In the
+  API it is `GET /v1/modules`.
+
 ## 0.6.4
 
 - **Changed: the inventory page offers only modules that would be

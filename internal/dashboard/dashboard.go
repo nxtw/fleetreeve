@@ -46,6 +46,8 @@ type Source interface {
 	// needs a token of its own too (CanInventory).
 	Inventory(ctx context.Context, method string, body any) ([]byte, error)
 	CanInventory() bool
+	// Modules describes the installed modules; it goes with the inventory.
+	Modules(ctx context.Context) ([]byte, error)
 }
 
 type apiSource struct {
@@ -58,6 +60,13 @@ type apiSource struct {
 }
 
 func (a apiSource) CanInventory() bool { return a.inv != "" }
+
+func (a apiSource) Modules(ctx context.Context) ([]byte, error) {
+	if a.inv == "" {
+		return nil, fmt.Errorf("this console was not set up to show the modules")
+	}
+	return a.client.Get(ctx, "/v1/modules", a.inv)
+}
 
 func (a apiSource) Inventory(ctx context.Context, method string, body any) ([]byte, error) {
 	if a.inv == "" {
@@ -281,6 +290,7 @@ func (d *Dashboard) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/secrets/{name...}", d.removeSecret)
 	mux.HandleFunc("GET /api/inventory", d.getInventory)
 	mux.HandleFunc("POST /api/inventory", d.changeInventory)
+	mux.HandleFunc("GET /api/modules", d.getModules)
 	mux.HandleFunc("GET /api/hosts/{name}", d.host)
 	mux.HandleFunc("GET /api/history", d.history)
 	mux.HandleFunc("POST /api/run", d.run)

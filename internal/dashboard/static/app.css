@@ -414,3 +414,11 @@ label.inv-var .inv-label { margin: 0; }
 .inv-fold[open] > summary { margin-bottom: 4px; }
 .inv-has { display: grid; grid-template-columns: minmax(90px, 46%) 1fr; gap: 8px; align-items: baseline; }
 .inv-has code { overflow-wrap: anywhere; }
+/* modules */
+.mod-setting { display: grid; gap: 3px; padding: 7px 0; border-top: 1px dashed var(--line); }
+.mod-setting:first-of-type { border-top: 0; }
+.mod-value { display: grid; grid-template-columns: minmax(120px, 46%) 1fr; gap: 8px; align-items: baseline; padding-left: 14px; font-size: 13px; }
+.mod-value code { overflow-wrap: anywhere; }
+.mod-value.is-set > span { font-weight: 600; }
+.mod-value.is-set > span small { font-weight: 400; }
+.inv-add input[type="search"] { flex: 1 1 100%; }

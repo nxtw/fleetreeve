@@ -154,6 +154,18 @@ saves them, in the server's inventory file. See
 console does it with a token of its own, `FLEETREEVE_INVENTORY_TOKEN`
 (from `fleetreeve token -api inventory`).
 
+**Modules.** With the inventory, admins also find *Modules* in the
+menu: every module installed in the project, with what it does, the
+version that was fetched and from where, the hosts that have it and
+what gives it to them, the resource types it brings, and its settings.
+For each setting it shows the module's own value and every place where
+your project gives it another one - a data file, a group or a host in
+the inventory - with the hosts that get that value. A search box finds
+a module, a variable or a type by name. The page is for reading: a
+module is given to a group or a host under *Inventory*, a setting is
+changed where it is set, and modules are installed and updated on the
+server with `fleetreeve module`.
+
 **Rollback from the console.** A host's panel lists the earlier versions
 the host has kept and the resources on hold, with *Roll back…* and
 *Release…* next to them. After a confirmation the request is queued on the

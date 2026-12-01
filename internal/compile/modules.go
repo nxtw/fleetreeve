@@ -342,3 +342,41 @@ func needsUndo(d *Decl) error {
 	}
 	return fmt.Errorf("exec %q does not say how it is undone on a host the module is taken from. Add\n  undo: <command>   what takes away what the command made\n  undo: none        when it leaves nothing behind", strings.Join(d.Titles, ", "))
 }
+
+// SettingDocs gives what a module says about each of its variables: the
+// comment written with it in module.yaml, beside it or above it.
+func (m *Module) SettingDocs() map[string]string {
+	out := map[string]string{}
+	b, err := os.ReadFile(filepath.Join(m.Dir, "module.yaml"))
+	if err != nil {
+		return out
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(b, &doc) != nil || len(doc.Content) == 0 {
+		return out
+	}
+	vars := mapGet(doc.Content[0], "vars")
+	if vars == nil || vars.Kind != yaml.MappingNode {
+		return out
+	}
+	for i := 0; i+1 < len(vars.Content); i += 2 {
+		k, v := vars.Content[i], vars.Content[i+1]
+		text := v.LineComment
+		if text == "" {
+			text = k.LineComment
+		}
+		if text == "" {
+			text = k.HeadComment
+		}
+		var lines []string
+		for _, l := range strings.Split(text, "\n") {
+			if l = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(l), "#")); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) > 0 {
+			out[k.Value] = strings.Join(lines, " ")
+		}
+	}
+	return out
+}

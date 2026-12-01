@@ -50,6 +50,17 @@ func (d *Dashboard) getInventory(w http.ResponseWriter, r *http.Request) {
 	passOn(w, b, err)
 }
 
+// getModules: the installed modules, their settings and who has them.
+// It shows values of variables, as the inventory does, and is for the
+// same people.
+func (d *Dashboard) getModules(w http.ResponseWriter, r *http.Request) {
+	if _, ok := d.inventoryOK(w, r); !ok {
+		return
+	}
+	b, err := d.Source.Modules(r.Context())
+	passOn(w, b, err)
+}
+
 func (d *Dashboard) changeInventory(w http.ResponseWriter, r *http.Request) {
 	u, ok := d.inventoryOK(w, r)
 	if !ok {
@@ -203,4 +214,50 @@ func demoInventoryText() []byte {
 		text += "  " + h.name + ":\n"
 	}
 	return []byte(text)
+}
+
+// Modules of the demonstration: the three its inventory offers.
+func (d demoSource) Modules(_ context.Context) ([]byte, error) {
+	var web, db, all []pull.ModuleUse
+	for _, h := range demoFleet() {
+		all = append(all, pull.ModuleUse{Host: h.name, Role: "main", From: "site.yaml:12", Direct: true})
+		for _, g := range h.groups {
+			switch g {
+			case "web":
+				web = append(web, pull.ModuleUse{Host: h.name, Role: "main", From: "inventory, group web", Direct: true})
+			case "db":
+				db = append(db, pull.ModuleUse{Host: h.name, Role: "main", From: "inventory, group db", Direct: true})
+			}
+		}
+	}
+	hosts := func(u []pull.ModuleUse, n int) []string {
+		out := []string{}
+		for i := 0; i < len(u) && i < n; i++ {
+			out = append(out, u[i].Host)
+		}
+		return out
+	}
+	return json.Marshal(pull.ModulesResponse{Hosts: len(all), Unknown: []string{}, Modules: []pull.ModuleDetail{
+		{Name: "acme.nginx", Version: "2.1.0", Description: "nginx as a web server or a proxy.", Source: "https://git.example.com/acme/modules.git", Pinned: "v2.1.0", Commit: "4f1c2aa90b7d", Roles: []string{"main", "tls"},
+			Types: []pull.ModuleTypeDoc{{Name: "acme.nginx.vhost", Kind: "composite", Description: "A site nginx serves.", Params: []pull.ModuleParamDoc{
+				{Name: "root", Type: "string", Required: true, Description: "The directory it serves."},
+				{Name: "port", Type: "int", Default: 80, Description: "The port it listens on."}}}},
+			Settings: []pull.ModuleSetting{
+				{Name: "nginx_server_tokens", Description: "say which nginx this is in answers and error pages", Default: false, Set: []pull.SettingValue{}},
+				{Name: "nginx_worker_connections", Description: "connections a worker handles at a time", Default: 1024, Set: []pull.SettingValue{
+					{Where: "data/groups/web.yaml", Value: 4096, Hosts: hosts(web, len(web))}}}},
+			UsedBy: web},
+		{Name: "acme.node_exporter", Version: "1.4.2", Description: "Metrics of the host, for Prometheus.", Source: "https://git.example.com/acme/modules.git", Pinned: "v1.4.2", Commit: "9be03d1175c2", Roles: []string{"main"},
+			Types: []pull.ModuleTypeDoc{}, Settings: []pull.ModuleSetting{
+				{Name: "node_exporter_listen", Description: "address and port it answers on", Default: ":9100", Set: []pull.SettingValue{
+					{Where: "data/hosts/" + all[0].Host + ".yaml", Value: "127.0.0.1:9100", Hosts: hosts(all, 1)}}}},
+			UsedBy: all},
+		{Name: "acme.postgresql", Version: "3.0.1", Description: "A PostgreSQL server.", Source: "https://git.example.com/acme/modules.git", Pinned: "v3.0.1", Commit: "c07aa4e2d913", Roles: []string{"main"},
+			Types: []pull.ModuleTypeDoc{{Name: "acme.postgresql.database", Kind: "script", Description: "A database.", Params: []pull.ModuleParamDoc{
+				{Name: "owner", Type: "string", Description: "The role that owns it."}}}},
+			Settings: []pull.ModuleSetting{
+				{Name: "postgresql_listen", Description: "addresses it listens on", Default: "localhost", Set: []pull.SettingValue{}},
+				{Name: "postgresql_version", Description: "the major version to install", Default: 16, Set: []pull.SettingValue{}}},
+			UsedBy: []pull.ModuleUse{}},
+	}})
 }

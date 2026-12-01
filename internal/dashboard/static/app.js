@@ -537,6 +537,7 @@ async function whoami() {
     $("nav-run").hidden = !me.can_act;
     $("nav-secrets").hidden = !me.can_secrets;
     $("nav-inventory").hidden = !me.can_inventory;
+    $("nav-modules").hidden = !me.can_inventory;
     if (!me.login) return; // a console without accounts
     $("who").hidden = false;
     $("who-name").textContent = me.user;
@@ -1180,7 +1181,69 @@ async function openInventory(note, draft) {
   }
   render();
 }
+// ---- modules ----
+// What is installed: each module, who has it, and its settings - the
+// module's own values and where the project gives others. To read; the
+// inventory page is where a module is given to a group or a host.
+async function openModules() {
+  openPanel("Modules", "The modules installed in this project: what each does, which hosts have it, and its settings with the values your project gives them.");
+  const body = $("drawer-body");
+  let data;
+  try { data = await call("GET", "api/modules"); } catch (e) {
+    body.replaceChildren(el("p", { class: "err", text: `The modules could not be read: ${e.message}` }));
+    return;
+  }
+  const some = (list, n = 6) => list.length > n ? `${list.slice(0, n).join(", ")} and ${list.length - n} more` : list.join(", ");
+  const giver = (u) => u.from.startsWith("inventory, ") ? "the inventory: " + u.from.slice(11) : u.direct ? `the manifest (${u.from})` : `through ${(u.from.match(/modules\/([^/]+)\//) || [])[1] || u.from}`;
+  const find = el("input", { type: "search", placeholder: "Find a module, a variable or a type", "aria-label": "Find a module, a variable or a type", spellcheck: "false", autocapitalize: "none", oninput: () => draw() });
+  const list = el("section", { class: "run" });
+  const opened = new Set();
+  function draw() {
+    for (const d of list.querySelectorAll("details.inv-fold")) d.open ? opened.add(d.dataset.id) : opened.delete(d.dataset.id);
+    const q = find.value.trim().toLowerCase();
+    const hit = (s) => !q || String(s || "").toLowerCase().includes(q);
+    const shown = data.modules.filter((m) => hit(m.name) || hit(m.description) || m.settings.some((s) => hit(s.name) || hit(s.description)) || m.types.some((t) => hit(t.name)));
+    const rows = shown.map((m) => {
+      const hosts = [...new Set(m.used_by.map((u) => u.host))];
+      const by = new Map();
+      for (const u of m.used_by) { const k = giver(u) + (u.role !== "main" ? `, role ${u.role}` : ""); by.set(k, [...(by.get(k) || []), u.host]); }
+      const typeHosts = [...new Set(m.types.flatMap((t) => t.hosts || []))];
+      const whole = hit(m.name) || hit(m.description);
+      const settings = m.settings.filter((s) => whole || hit(s.name) || hit(s.description));
+      const types = m.types.filter((t) => whole || hit(t.name));
+      return el("details", { class: "res inv-fold", "data-id": m.name, open: opened.has(m.name) || (!!q && shown.length <= 3) },
+        el("summary", {}, el("code", { text: m.name }), m.version && el("span", { class: "tag", text: m.version }),
+          el("small", { text: hosts.length ? `on ${plural(hosts.length, "host")}` : typeHosts.length ? `its types on ${plural(typeHosts.length, "host")}` : "installed, on no host" })),
+        m.description && el("p", { text: m.description }),
+        m.source && el("div", { class: "muted", text: `Fetched as ${m.pinned || "?"} from ${m.source}${m.commit ? ` (commit ${m.commit.slice(0, 10)})` : ""}` }),
+        m.roles.length > 1 && el("div", { class: "muted", text: `Roles: ${m.roles.join(", ")}` }),
+        el("div", { class: "inv-label", text: "On" }),
+        by.size ? [...by.entries()].map(([k, hs]) => el("div", { class: "inv-has" }, el("span", { text: some(hs, 4) }), el("small", { text: k })))
+          : el("span", { class: "muted", text: !m.roles.length ? "It brings resource types only: manifests use those." : typeHosts.length ? "No host has it as a whole; its resource types are used, see below." : "No host has it. Give it to a group or a host under Inventory." }),
+        el("div", { class: "inv-label", text: settings.length ? `Settings (${settings.length})` : "Settings" }),
+        settings.length ? settings.map((s) => el("div", { class: "mod-setting" },
+          el("div", {}, el("code", { text: s.name }), s.description && el("small", { text: " " + s.description })),
+          el("div", { class: "mod-value" }, el("span", { class: "muted", text: "The module's own" }), el("code", { text: varText(s.default) })),
+          s.set.map((v) => el("div", { class: "mod-value is-set" }, el("span", {}, v.where, el("small", { text: ` for ${some(v.hosts, 3)}` })), el("code", { text: varText(v.value) })))))
+          : el("span", { class: "muted", text: m.settings.length ? "None with that in its name." : "It has none." }),
+        types.length ? [el("div", { class: "inv-label", text: `Resource types (${types.length})` }),
+          ...types.map((t) => el("details", { class: "inv-effect" }, el("summary", {}, el("code", { text: t.name }), " ", el("small", { text: `${t.kind === "script" ? "runs on the host" : "made of other resources"}${(t.hosts || []).length ? `, used on ${some(t.hosts, 3)}` : ", not used"}` })),
+            t.description && el("div", { text: t.description }),
+            t.params.map((p) => el("div", {}, el("code", { text: p.name }), el("small", { text: ` ${p.type}${p.required ? ", required" : p.default != null ? `, ${varText(p.default)} when not given` : ""}${p.description ? ". " + p.description : ""}` })))))] : null);
+    });
+    list.replaceChildren(el("div", { class: "run-head" }, el("strong", { text: q ? `${shown.length} of ${plural(data.modules.length, "module")}` : plural(data.modules.length, "module") }),
+      el("small", { class: "muted", text: `${plural(data.hosts, "host")} looked at` })),
+      ...(rows.length ? rows : [el("div", { class: "res" }, el("p", { class: "muted", text: data.modules.length ? "Nothing with that in its name." : "No modules are installed. On the server: fleetreeve module add <name>." }))]));
+  }
+  draw();
+  body.replaceChildren(...[el("div", { class: "inv-add" }, find),
+    data.unknown.length ? el("div", { class: "inv-pending is-locked", role: "status" }, el("strong", { text: `Not known for ${plural(data.unknown.length, "host")}` }),
+      el("p", { text: `${some(data.unknown)}: ${data.unknown.length === 1 ? "it has" : "they have"} not checked in yet, so what ${data.unknown.length === 1 ? "it has" : "they have"} is not counted below.` })) : null,
+    list,
+    el("p", { class: "muted", text: "Values are shown as they are written in your project; a secret shows as the line that asks for it. A setting is changed where it is set: in the data files, or for a group or a host under Inventory. Modules are installed and updated on the server, with fleetreeve module." })].filter(Boolean));
+}
 $("nav-secrets").addEventListener("click", () => openSecrets());
+$("nav-modules").addEventListener("click", () => openModules());
 $("nav-inventory").addEventListener("click", () => openInventory());
 $("change-password").addEventListener("click", openChangePassword);
 $("signout").addEventListener("click", async () => {

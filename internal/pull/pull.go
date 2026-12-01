@@ -263,6 +263,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/secrets/{name...}", s.setSecret)
 	mux.HandleFunc("DELETE /v1/secrets/{name...}", s.dropSecret)
 	mux.HandleFunc("GET /v1/inventory", s.getInventory)
+	mux.HandleFunc("GET /v1/modules", s.getModules)
 	mux.HandleFunc("POST /v1/inventory", s.changeInventory)
 	mux.HandleFunc("PUT /v1/hosts/{name}", s.registerHost)
 	mux.HandleFunc("DELETE /v1/hosts/{name}", s.unregisterHost)

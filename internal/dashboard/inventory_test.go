@@ -73,6 +73,18 @@ func TestInventoryInConsole(t *testing.T) {
 	if code, body := do(admin, "POST", change, true); code != 200 || len(fs.sent) != 1 || !strings.Contains(fs.sent[0], `"by":"root1 (console)"`) || strings.Contains(fs.sent[0], "somebody else") {
 		t.Errorf("a change: %d %s %v", code, body, fs.sent)
 	}
+	// The modules go with it: for admins, and not for the others.
+	modules := func(c *http.Client) int {
+		resp, err := c.Get(ts.URL + "/api/modules")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if a, o := modules(admin), modules(oper); a != 200 || o != http.StatusForbidden {
+		t.Errorf("modules: admin %d, operator %d", a, o)
+	}
 	// A console that was not given the token offers nothing.
 	fs.inventory = false
 	if code, body := do(admin, "GET", "", true); code != http.StatusForbidden || !strings.Contains(body, "setup") {

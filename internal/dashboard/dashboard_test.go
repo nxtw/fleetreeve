@@ -30,6 +30,11 @@ func (f *fakeServer) CanSecrets() bool { return f.secrets }
 
 func (f *fakeServer) CanInventory() bool { return f.inventory }
 
+func (f *fakeServer) Modules(_ context.Context) ([]byte, error) {
+	f.sent = append(f.sent, "GET /v1/modules")
+	return []byte(`{"modules":[]}`), nil
+}
+
 func (f *fakeServer) Inventory(_ context.Context, method string, body any) ([]byte, error) {
 	b, _ := json.Marshal(body)
 	f.sent = append(f.sent, method+" /v1/inventory "+string(b))
