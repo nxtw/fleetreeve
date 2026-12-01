@@ -26,7 +26,17 @@ type Resource struct {
 	// Rollback asks for this resource's change to be undone when something
 	// it notifies fails in the same run. Only for types that are Undoers.
 	Rollback bool `json:"rollback,omitempty"`
+	// Remove says what happens to the resource on a host when it leaves
+	// the manifest: "" (it is removed, and what it holds of data is kept),
+	// "all" (data too) or "nothing" (it is left as it is).
+	Remove string `json:"remove,omitempty"`
 }
+
+// What `remove` on a resource can say.
+const (
+	RemoveAll     = "all"
+	RemoveNothing = "nothing"
+)
 
 // ID is the canonical reference, "type[title]".
 func (r *Resource) ID() string { return r.Type + "[" + r.Title + "]" }
@@ -137,6 +147,20 @@ type AutoRequirer interface {
 // the node's state and applied when r is dropped from the manifest.
 type Remover interface {
 	Absent(r *Resource) map[string]any
+}
+
+// FullRemover is implemented by types that hold data which a removal
+// leaves in place: AbsentAll declares the removal that takes the data
+// too, for a resource that says `remove: all`.
+type FullRemover interface {
+	AbsentAll(r *Resource) map[string]any
+}
+
+// Keeper is implemented by types of which a resource can be data itself -
+// a database, say. Keeps reports whether r stays on a host when it leaves
+// the manifest, all being whether the resource said `remove: all`.
+type Keeper interface {
+	Keeps(r *Resource, all bool) bool
 }
 
 // Bringer is implemented by types whose resources fleetreeve can have

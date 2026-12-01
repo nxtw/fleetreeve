@@ -361,7 +361,7 @@ async function openHost(name) {
         r.drifted && el("div", { class: "change", text: "Changed on the host by something other than fleetreeve." }),
         r.status === "rolledback" && el("div", { class: "change", text: "This change was undone automatically." }),
         r.held && el("div", { class: "change", text: "Held after a manual rollback: not changed until it is released." }),
-        r.orphan && el("div", { class: "change", text: r.orphan === "remove" ? "Removed because it left the manifest." : "No longer in the manifest; left in place." }),
+        r.orphan && el("div", { class: "change", text: r.orphan === "remove" ? "Removed because it left the manifest." : r.orphan === "keep" ? "No longer in the manifest; it is data, so it stays." : "No longer in the manifest; left in place." }),
         r.error && el("div", { class: "err", text: r.error }),
         r.origin && el("small", { text: `Declared in ${r.origin}` })))
         : el("div", { class: "quiet", text: s.total ? `All ${s.total} resources were already in their desired state.` : "This run managed no resources." }),
@@ -693,7 +693,7 @@ function logRow(e, withHost) {
       e.error && el("div", { class: "err", text: e.error }),
       changes.slice(0, 8).map((c) => el("div", { class: "log-change" }, el("code", { text: c.id }), " ",
         c.error ? el("span", { class: "err", text: c.error })
-          : [(c.props || []).join("; ").replaceAll(" -> ", " → ") || (c.orphan === "remove" ? "removed: it left the manifest" : c.orphan ? "no longer tracked" : c.held ? "on hold" : c.refresh ? "restarted or re-run" : c.status),
+          : [(c.props || []).join("; ").replaceAll(" -> ", " → ") || (c.orphan === "remove" ? "removed: it left the manifest" : c.orphan === "keep" ? "kept: it is data" : c.orphan ? "no longer tracked" : c.held ? "on hold" : c.refresh ? "restarted or re-run" : c.status),
             c.drifted && " (was changed outside fleetreeve)"])),
       changes.length > 8 && el("div", { class: "log-change", text: `and ${changes.length - 8} more` })));
 }

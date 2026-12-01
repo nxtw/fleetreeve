@@ -45,7 +45,7 @@ func TestModuleCommands(t *testing.T) {
 	run(author, true, bin, "module", "init", "acme.note")
 	repo := filepath.Join(author, "modules", "acme.note")
 	target := filepath.Join(dir, "out")
-	write(filepath.Join(repo, "types", "line.yaml"), "description: A line in a file.\nparams:\n  text: {required: true}\nscript: line.sh\n")
+	write(filepath.Join(repo, "types", "line.yaml"), "description: A line in a file.\nparams:\n  text: {required: true}\nscript: line.sh\nremove: none\n")
 	write(filepath.Join(repo, "types", "line.sh"), "#!/bin/sh\nset -eu\ncase $1 in\ncheck) grep -qxF \"$FLEETREEVE_PARAM_TEXT\" \"$FLEETREEVE_TITLE\" 2>/dev/null || echo \"line: absent -> present\" ;;\napply) echo \"$FLEETREEVE_PARAM_TEXT\" >> \"$FLEETREEVE_TITLE\" ;;\nesac\n")
 	run(repo, true, "git", "init", "-q", "-b", "main")
 	run(repo, true, "git", "add", "-A")

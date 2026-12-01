@@ -131,6 +131,15 @@ func LoadModule(dir string) (*Module, error) {
 	roles, _ := filepath.Glob(filepath.Join(dir, "roles", "*.yaml"))
 	for _, r := range roles {
 		m.Roles = append(m.Roles, strings.TrimSuffix(filepath.Base(r), ".yaml"))
+		// A role that cannot be read is reported where it is used; one
+		// that can, is held to what a module owes its users.
+		if role, err := loadManifest(r); err == nil {
+			for i := range role.Resources {
+				if err := needsUndo(&role.Resources[i]); err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", r, role.Resources[i].Line, err)
+				}
+			}
+		}
 	}
 	defs, _ := filepath.Glob(filepath.Join(dir, "types", "*.yaml"))
 	for _, f := range defs {
@@ -159,6 +168,8 @@ func loadType(module, file string) (*ModuleType, error) {
 		Script      string                   `yaml:"script"`
 		Refresh     bool                     `yaml:"refresh"`
 		Resources   yaml.Node                `yaml:"resources"`
+		Remove      yaml.Node                `yaml:"remove"`
+		RemoveAll   yaml.Node                `yaml:"remove_all"`
 	}
 	if err := yaml.Unmarshal(b, &raw); err != nil {
 		return nil, fmt.Errorf("%s: %v", file, err)
@@ -182,10 +193,27 @@ func loadType(module, file string) (*ModuleType, error) {
 			return nil, fmt.Errorf("%s: script: %v", file, err)
 		}
 		t.Script = &core.TypeDef{Name: t.Name, Doc: t.Doc, Params: raw.Params, Script: string(program), Refresh: raw.Refresh}
+		// A type says how a resource of it is taken from a host again:
+		// that is not something fleetreeve can work out from a script.
+		if t.Script.Remove, err = removalOf(&raw.Remove, t.Schema); err != nil {
+			return nil, fmt.Errorf("%s: remove: %v", file, err)
+		}
+		if t.Script.Remove == nil {
+			return nil, fmt.Errorf("%s: the type does not say how a resource of it is removed from a host that it leaves the configuration of. Add one of:\n  remove: {ensure: absent}   the parameters that take it away (the script is run with them)\n  remove: keep               it is data and stays (remove_all says how it goes when a resource says remove: all)\n  remove: none               it leaves nothing on a host", file)
+		}
+		if t.Script.RemoveAll, err = removalOf(&raw.RemoveAll, t.Schema); err != nil {
+			return nil, fmt.Errorf("%s: remove_all: %v", file, err)
+		}
 	case hasResources:
+		if raw.Remove.Kind != 0 || raw.RemoveAll.Kind != 0 {
+			return nil, fmt.Errorf("%s: remove is for a type with a script; this one is removed as the resources it is made of are", file)
+		}
 		for _, n := range raw.Resources.Content {
 			d, err := parseDecl(n)
 			if err != nil {
+				return nil, fmt.Errorf("%s:%d: %v", file, n.Line, err)
+			}
+			if err := needsUndo(d); err != nil {
 				return nil, fmt.Errorf("%s:%d: %v", file, n.Line, err)
 			}
 			t.Resources = append(t.Resources, *d)
@@ -261,4 +289,56 @@ func (s *moduleSet) role(module, role string) (string, *Module, error) {
 type composite struct {
 	members []string
 	origin  string
+}
+
+// removalOf reads what a type says under remove or remove_all: keep, none,
+// or the parameters that take a resource away.
+func removalOf(n *yaml.Node, schema core.Schema) (*core.Removal, error) {
+	switch n.Kind {
+	case 0:
+		return nil, nil
+	case yaml.ScalarNode:
+		if n.Value == "keep" || n.Value == "none" {
+			return &core.Removal{Mode: n.Value}, nil
+		}
+		return nil, fmt.Errorf("%q is not keep, none or parameters ({ensure: absent})", n.Value)
+	case yaml.MappingNode:
+		var raw map[string]any
+		if err := n.Decode(&raw); err != nil {
+			return nil, err
+		}
+		if len(raw) == 0 {
+			return nil, fmt.Errorf("no parameters: say which take a resource away, or keep, or none")
+		}
+		params := map[string]any{}
+		for name, v := range raw {
+			a, ok := schema[name]
+			if !ok {
+				return nil, fmt.Errorf("unknown parameter %q%s", name, core.Suggest(name, core.ParamNames(schema)))
+			}
+			cv, err := core.Coerce(a.Kind, v)
+			if err != nil {
+				return nil, fmt.Errorf("parameter %s: %v", name, err)
+			}
+			params[name] = cv
+		}
+		return &core.Removal{Mode: "params", Params: params}, nil
+	}
+	return nil, fmt.Errorf("must be keep, none or parameters ({ensure: absent})")
+}
+
+// needsUndo holds a module's exec to saying how it is undone. A module
+// is used on hosts its author never sees, and taken from them again: what
+// a command left there is known to nobody but the author.
+func needsUndo(d *Decl) error {
+	if d.Type != "exec" {
+		return nil
+	}
+	if _, ok := d.Attrs["undo"]; ok {
+		return nil
+	}
+	if v, ok := d.Attrs["refreshonly"]; ok && truthy(v) {
+		return nil // it only does something for another resource
+	}
+	return fmt.Errorf("exec %q does not say how it is undone on a host the module is taken from. Add\n  undo: <command>   what takes away what the command made\n  undo: none        when it leaves nothing behind", strings.Join(d.Titles, ", "))
 }

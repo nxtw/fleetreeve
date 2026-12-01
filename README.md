@@ -43,6 +43,15 @@ language; Ansible's imperative task lists, `changed_when` bookkeeping,
 handlers-as-a-separate-concept, and per-task SSH round trips (fleetreeve makes a
 handful of SSH calls per host, however many resources there are).
 
+And one thing of its own: **what it gives, it takes back.** Every
+resource type says what removing it means, and fleetreeve does that when a
+resource leaves a host's configuration - a service is stopped, its unit,
+program, configuration and user go. Move a host out of a group and it
+loses what the group gave it, with nothing to clean up by hand. Data
+stays unless you say otherwise. Modules are held to the same: one that
+does not say how its work is undone is refused. See
+[Removal](docs/state-and-rollback.md#removal).
+
 ## Quick start
 
 ```sh

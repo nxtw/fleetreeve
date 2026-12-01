@@ -42,6 +42,9 @@ type Entry struct {
 	// is left alone until released, so the next run does not simply redo
 	// the change that was rolled back.
 	Hold string `json:"hold,omitempty"`
+	// Keep: the resource is data, or holds it, and stays on the host when
+	// it leaves the manifest.
+	Keep bool `json:"keep,omitempty"`
 }
 
 // File is the state of one manifest on one node.
@@ -51,6 +54,10 @@ type File struct {
 	Serial    int               `json:"serial"` // incremented on every write
 	Updated   string            `json:"updated,omitempty"`
 	Resources map[string]*Entry `json:"resources"`
+	// Types are the module types that resources here are of, with their
+	// scripts: a resource is removed when its module no longer comes with
+	// the catalog, and the script is what removes it.
+	Types map[string]*core.TypeDef `json:"types,omitempty"`
 }
 
 var (

@@ -521,6 +521,7 @@ params:
   ensure: {default: open, description: open or closed.}
   zone: {description: The zone; the default zone when omitted.}
 script: port.sh           # the program, next to this file
+remove: {ensure: closed}  # how a resource is taken from a host again
 refresh: false            # true: it also wants to be told when notified
 ```
 
@@ -529,6 +530,8 @@ refresh: false            # true: it also wants to be told when notified
 | `description` | One line. |
 | `params` | See [Parameters](#parameters). |
 | `script` | The program's file, relative to the definition. One file. |
+| `remove` | Required. How a resource of the type is removed from a host; see [Removal](#removal). |
+| `remove_all` | The same for a resource that says `remove: all`, where that is more. |
 | `refresh` | `true` if the script handles the `refresh` operation. |
 
 ### How it travels and runs
@@ -692,6 +695,55 @@ your configuration". If the resource itself was just changed by `apply`,
 `refresh` is still called when it was notified; make it harmless.
 
 Without `refresh: true`, notifying the resource has no effect.
+
+### Removal
+
+A resource that leaves a host's configuration is removed from the host
+(see [Removal](state-and-rollback.md#removal)). fleetreeve cannot work out
+from a script what that means, so every script type says it, and a type
+that does not is refused:
+
+```yaml
+remove: {ensure: absent}     # the parameters that take a resource away
+remove: keep                 # a resource is data, and stays
+remove: none                 # a resource leaves nothing on a host
+```
+
+- **Parameters.** The script is run as always - `check`, then `apply`
+  when `check` printed something - with the parameters the resource had,
+  and those named here in place of what they were. There is no extra
+  operation to write: the type's own `ensure` does the work. This also
+  happens when the module itself is no longer in the project: the host
+  kept the type and its script for it.
+- **`keep`** is for a type whose resources are what people would call
+  their data - a database, a mailbox. The resource stays, and the run
+  says so.
+- **`none`** is for a type that leaves nothing to take away: a check, a
+  one-time action, a setting whose earlier value nobody knows. Say so in
+  the description.
+
+A user can ask for more on a resource, with `remove: all`. Say what that
+does with `remove_all`, in the same three forms. The usual pair for data:
+
+```yaml
+remove: keep
+remove_all: {ensure: absent}
+```
+
+Things to know when you write the removing branch of a script:
+
+- It runs only on a host where fleetreeve changed something for the
+  resource at some time. What was there already, exactly as declared, is
+  not fleetreeve's to remove.
+- **Parameters that held a secret are not there.** They are never
+  written to the host's state, so the removal gets them empty. Do not
+  ask for a password before you know you are creating something.
+- The module's variables are not there either: only the resource's own
+  parameters. Take what the removal needs as a parameter.
+- Removal must be safe to repeat, and must succeed when the thing is
+  already gone.
+- Never delete data in a plain removal. Volumes, databases, keys that
+  cannot be made again: those are for `remove_all`.
 
 ### A complete script type in shell
 
@@ -1128,20 +1180,29 @@ For people **writing** them:
   (`"$FLEETREEVE_PARAM_NAME"`), never `eval` it, validate it before use.
 - Keep secrets out of output and off command lines (see
   [Secrets in script types](#secrets-in-script-types)).
-- Leave nothing behind on a host the role is taken from. Files,
+- Leave nothing behind on a host the role is taken from. Files, lines,
   packages, users and services that fleetreeve created go by themselves
-  (see [State](state-and-rollback.md)); an `exec` that installs something
-  says how it is undone, with `undo`:
+  (see [Removal](state-and-rollback.md#removal)). **Every `exec` in a
+  module says how it is undone**, with `undo`, or the module is refused:
 
   ```yaml
   - exec: acme.app installs the binary
     command: ...
     unless: /usr/local/bin/app --version | grep -q "{{ .app_version }}"
     undo: rm -f /usr/local/bin/app
+
+  - exec: acme.app supports Debian and Red Hat only
+    command: 'echo "not supported here" >&2; exit 1'
+    unless: "false"
+    undo: none                 # it leaves nothing behind
   ```
 
-  `undo` is known since fleetreeve 0.4.0. Data is not yours to delete: a
-  directory with files in it that fleetreeve did not write stays.
+  Only an exec with `refreshonly: true` needs none: it does something for
+  another resource. `undo` runs once, as root, when the resource leaves,
+  on a host where fleetreeve ran the exec; by then the service is stopped.
+  It is kept in the host's state: no secrets in it. Data is not yours to
+  delete: a directory with files in it that fleetreeve did not write
+  stays, unless the user says `remove: all`.
 - Say in the README what the module does to a host that is not obvious
   from its name: users it creates, ports it opens, services it enables,
   what it grants.
@@ -1152,10 +1213,6 @@ What modules cannot do today, so that you do not go looking:
 
 - **Script types cannot be rolled back.** `rollback: true` on one is a
   compile error: fleetreeve does not know how to undo what a script did.
-- **Script types are not removed when they leave the manifest.** A
-  resource of a script type that is dropped is simply no longer tracked.
-  Give the type an `ensure` parameter, and tell users to set it to the
-  removing value before deleting the resource.
 - **A script type is one file.** No helper files, no libraries shipped
   with it.
 - **The interpreter is your job.** fleetreeve does not install Python because
@@ -1186,6 +1243,8 @@ What modules cannot do today, so that you do not go looking:
       identifying parameter) in its title.
 - [ ] Every `check` prints nothing when in sync, and reports "not there
       yet" as a difference rather than failing.
+- [ ] Every script type has `remove`, every exec `undo`; take the module
+      off a test host and look at what is left.
 - [ ] Errors go to standard error and tell the reader what to do.
 - [ ] No secret is printed or passed on a command line.
 - [ ] Variables are prefixed with the module's subject, have defaults in

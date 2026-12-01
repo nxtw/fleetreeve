@@ -289,7 +289,7 @@ func module(o *options) error {
 			"module.yaml":      "name: " + name + "\nversion: 0.1.0\ndescription: What this module manages, in one line.\n",
 			"README.md":        "# " + name + "\n\nWhat it manages, the roles and types it offers, and the variables they read.\n",
 			"roles/main.yaml":  "# Included with:   - module: " + name + "\n# Values come from the including project's data; give defaults here.\nvars:\n  example_setting: default\n\nresources: []\n",
-			"types/thing.yaml": "# Used as:   - " + name + ".thing: <title>\n# A composite type: a parameterised bundle of other resources. `title`\n# and the parameters are variables in them. (For a type implemented by a\n# program instead, replace `resources` with  script: thing.sh  - see\n# docs/modules.md in the fleetreeve documentation.)\ndescription: One thing.\nparams:\n  content: {default: \"\", description: What to put in it.}\nresources:\n  - file: \"/tmp/{{ .title }}\"\n    content: \"{{ .content }}\"\n",
+			"types/thing.yaml": "# Used as:   - " + name + ".thing: <title>\n# A composite type: a parameterised bundle of other resources. `title`\n# and the parameters are variables in them. (For a type implemented by a\n# program instead, replace `resources` with  script: thing.sh  and say how a\n# resource is removed again, as in  remove: {ensure: absent}  - see\n# docs/module-development.md in the fleetreeve documentation.)\ndescription: One thing.\nparams:\n  content: {default: \"\", description: What to put in it.}\nresources:\n  - file: \"/tmp/{{ .title }}\"\n    content: \"{{ .content }}\"\n",
 		}
 		for rel, body := range files {
 			p := filepath.Join(dir, rel)

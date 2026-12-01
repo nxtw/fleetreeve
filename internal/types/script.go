@@ -189,3 +189,78 @@ func (t refreshingScript) Refresh(ctx *core.Ctx, r *core.Resource, _ []core.Chan
 	}
 	return true, nil
 }
+
+// Brought: a resource of a script type is fleetreeve's doing on a host where
+// fleetreeve had to change something for it at some time.
+func (t scriptType) Brought(_ *core.Ctx, _ *core.Resource, _ []core.Change, ever bool, _ func(string) bool) bool {
+	return ever
+}
+
+// removal is what the type says about taking r away.
+func (t scriptType) removal(all bool) *core.Removal {
+	if all && t.def.RemoveAll != nil {
+		return t.def.RemoveAll
+	}
+	return t.def.Remove
+}
+
+// Keeps: the type says its resources are data.
+func (t scriptType) Keeps(_ *core.Resource, all bool) bool {
+	rm := t.removal(all)
+	return rm != nil && rm.Mode == "keep"
+}
+
+func (t scriptType) absent(r *core.Resource, rm *core.Removal) map[string]any {
+	if rm == nil || rm.Mode != "params" {
+		return nil
+	}
+	a := map[string]any{}
+	for _, name := range core.ParamNames(t.schema) {
+		if v, set := r.Attrs[name]; set {
+			a[name] = v
+		}
+	}
+	for k, v := range rm.Params {
+		a[k] = v
+	}
+	return a
+}
+
+// Absent is the resource as it was, with the parameters that the type
+// says take it away.
+func (t scriptType) Absent(r *core.Resource) map[string]any { return t.absent(r, t.removal(false)) }
+
+// AbsentAll is the same for a resource that said `remove: all`.
+func (t scriptType) AbsentAll(r *core.Resource) map[string]any { return t.absent(r, t.removal(true)) }
+
+// Leaving says, for `fleetreeve types`, what the type's module says about a
+// resource that leaves the manifest.
+func (t scriptType) Leaving() string {
+	say := func(rm *core.Removal) string {
+		switch {
+		case rm == nil || rm.Mode == "none":
+			return "nothing is done: it leaves nothing on a host"
+		case rm.Mode == "keep":
+			return "it stays: it is data"
+		}
+		var parts []string
+		for _, k := range sortedKeys(rm.Params) {
+			parts = append(parts, fmt.Sprintf("%s: %v", k, rm.Params[k]))
+		}
+		return "it is applied once more with " + strings.Join(parts, ", ")
+	}
+	s := "Where fleetreeve changed something for the resource, " + say(t.def.Remove) + "."
+	if t.def.RemoveAll != nil {
+		s += " With remove: all on the resource, " + say(t.def.RemoveAll) + "."
+	}
+	return s
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

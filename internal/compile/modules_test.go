@@ -36,7 +36,7 @@ resources:
     value: "{{ .port }}"
 `,
 		// A script type: a program run on the node.
-		"modules/acme.app/types/flag.yaml": "description: A flag.\nparams:\n  value: {required: true}\n  mode: {default: plain}\nscript: flag.sh\nrefresh: true\n",
+		"modules/acme.app/types/flag.yaml": "description: A flag.\nparams:\n  value: {required: true}\n  mode: {default: plain}\nscript: flag.sh\nrefresh: true\nremove: {mode: gone}\n",
 		"modules/acme.app/types/flag.sh":   "#!/bin/sh\necho would-do\n",
 	})
 }
@@ -141,13 +141,18 @@ func TestModuleErrors(t *testing.T) {
 	}
 	// A broken module is reported as such.
 	for name, c := range map[string]struct{ file, body, want string }{
-		"bad name":             {"modules/acme.app/module.yaml", "name: App\n", "namespace.name"},
-		"directory mismatch":   {"modules/acme.app/module.yaml", "name: acme.other\n", "must be called acme.other"},
-		"script and resources": {"modules/acme.app/types/both.yaml", "script: flag.sh\nresources: []\n", "not both"},
-		"neither":              {"modules/acme.app/types/none.yaml", "description: x\n", "needs a script"},
-		"missing script":       {"modules/acme.app/types/gone.yaml", "script: gone.sh\n", "gone.sh"},
-		"reserved parameter":   {"modules/acme.app/types/res.yaml", "params: {require: {}}\nscript: flag.sh\n", `cannot be called "require"`},
-		"bad parameter type":   {"modules/acme.app/types/typ.yaml", "params: {x: {type: float}}\nscript: flag.sh\n", "unknown parameter type"},
+		"bad name":              {"modules/acme.app/module.yaml", "name: App\n", "namespace.name"},
+		"directory mismatch":    {"modules/acme.app/module.yaml", "name: acme.other\n", "must be called acme.other"},
+		"script and resources":  {"modules/acme.app/types/both.yaml", "script: flag.sh\nresources: []\n", "not both"},
+		"neither":               {"modules/acme.app/types/none.yaml", "description: x\n", "needs a script"},
+		"missing script":        {"modules/acme.app/types/gone.yaml", "script: gone.sh\n", "gone.sh"},
+		"reserved parameter":    {"modules/acme.app/types/res.yaml", "params: {require: {}}\nscript: flag.sh\n", `cannot be called "require"`},
+		"bad parameter type":    {"modules/acme.app/types/typ.yaml", "params: {x: {type: float}}\nscript: flag.sh\n", "unknown parameter type"},
+		"no removal":            {"modules/acme.app/types/stay.yaml", "script: flag.sh\n", "does not say how a resource of it is removed"},
+		"removal by a word":     {"modules/acme.app/types/word.yaml", "script: flag.sh\nremove: absent\n", "not keep, none or parameters"},
+		"removal by a stranger": {"modules/acme.app/types/odd.yaml", "params: {value: {}}\nscript: flag.sh\nremove: {ensure: absent}\n", `unknown parameter "ensure"`},
+		"removal of a bundle":   {"modules/acme.app/types/bun.yaml", "resources: []\nremove: none\n", "removed as the resources it is made of"},
+		"exec without undo":     {"modules/acme.app/roles/run.yaml", "resources:\n  - exec: make it\n    creates: /x\n", "does not say how it is undone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := moduleFixture(t, "resources: []\n")
@@ -298,5 +303,49 @@ func TestGitLabRunnerRegister(t *testing.T) {
 	}
 	if _, err := compile("  gitlab_runner_register:\n    - {name: nourl}\n"); err == nil || !strings.Contains(err.Error(), "every runner needs a url") {
 		t.Errorf("missing url: %v", err)
+	}
+}
+
+// `remove` on a resource says what leaving the manifest means for it; what
+// a type is made of takes it from the use of the type.
+func TestRemoveOnAResource(t *testing.T) {
+	dir := moduleFixture(t, `
+include:
+  - module: acme.app
+resources:
+  - file: /srv/data
+    ensure: directory
+    remove: all
+  - file: /srv/stays
+    ensure: directory
+    remove: nothing
+  - file: /srv/plain
+    ensure: directory
+  - acme.app.instance: blue
+    port: 8080
+    remove: all
+  - acme.app.flag: standalone
+    value: 1
+`)
+	cat, err := compileHost(t, dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{
+		"file[/srv/data]": "all", "file[/srv/stays]": "nothing", "file[/srv/plain]": "",
+		"file[/etc/app/blue]": "all", "acme.app.flag[blue-ready]": "all", "acme.app.flag[standalone]": "",
+	} {
+		if got := find(t, cat, id).Remove; got != want {
+			t.Errorf("%s: remove %q, want %q", id, got, want)
+		}
+	}
+	// The type's removal travels with it.
+	if def := cat.Types["acme.app.flag"]; def == nil || def.Remove == nil || def.Remove.Mode != "params" || def.Remove.Params["mode"] != "gone" {
+		t.Errorf("type: %+v", def)
+	}
+
+	dir = moduleFixture(t, "resources:\n  - file: /srv/data\n    ensure: directory\n    remove: everything\n")
+	if _, err := compileHost(t, dir, "", nil); err == nil || !strings.Contains(err.Error(), "is not one of all") {
+		t.Errorf("a wrong word: %v", err)
 	}
 }

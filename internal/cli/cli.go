@@ -1072,7 +1072,16 @@ func describeTypes(o *options) error {
 		if mt.Kind() == "composite" {
 			made = "other resources"
 		}
-		fmt.Printf("%s\n  %s\n  From a module; made of %s. Defined in %s\n\nParameters:\n", mt.Name, mt.Doc, made, mt.File)
+		fmt.Printf("%s\n  %s\n  From a module; made of %s. Defined in %s\n", mt.Name, mt.Doc, made, mt.File)
+		leaving := "It goes as the resources it is made of do: what fleetreeve created is removed, data is kept."
+		if mt.Script != nil {
+			if t, err := types.NewScript(mt.Script); err == nil {
+				if l, ok := t.(interface{ Leaving() string }); ok {
+					leaving = l.Leaving()
+				}
+			}
+		}
+		fmt.Printf("\nWhen it leaves the manifest:\n  %s\n\nParameters:\n", leaving)
 		for _, n := range core.ParamNames(mt.Schema) {
 			a := mt.Schema[n]
 			meta := a.Kind.String()
@@ -1093,7 +1102,11 @@ func describeTypes(o *options) error {
 	if !ok {
 		return fmt.Errorf("unknown resource type %q%s", o.args[0], core.Suggest(o.args[0], append(core.TypeNames(), moduleNames...)))
 	}
-	fmt.Printf("%s\n  %s\n\nAttributes:\n", t.Name(), t.Doc())
+	fmt.Printf("%s\n  %s\n", t.Name(), t.Doc())
+	if l, ok := t.(interface{ Leaving() string }); ok {
+		fmt.Printf("\nWhen it leaves the manifest:\n  %s\n", l.Leaving())
+	}
+	fmt.Printf("\nAttributes:\n")
 	schema := t.Schema()
 	names := make([]string, 0, len(schema))
 	for n, a := range schema {

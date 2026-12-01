@@ -24,3 +24,6 @@ params:
   tls_ca_file: {description: "A CA certificate on the host to verify GitLab with."}
   register_args: {type: list, description: "Further arguments for `gitlab-runner register`, one per item."}
 script: runner.sh
+# Off a host: unregistered, and deleted in GitLab if fleetreeve created it
+# there. That works from what is kept on the host, without the tokens.
+remove: {ensure: absent}

@@ -182,3 +182,9 @@ func (t packageType) Apply(ctx *core.Ctx, r *core.Resource, _ []core.Change) err
 	}
 	return nil
 }
+
+// Leaving says, for `fleetreeve types`, what happens to a resource that
+// leaves the manifest.
+func (packageType) Leaving() string {
+	return "A package that fleetreeve installed is uninstalled. One that was installed already is left."
+}
