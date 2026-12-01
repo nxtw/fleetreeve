@@ -156,12 +156,18 @@ func (s *Server) getInventory(w http.ResponseWriter, r *http.Request) {
 	res.HostModules = map[string][]compile.IncludedModule{}
 	if len(inv.Hosts) <= 500 { // a compilation each: not for a page of thousands
 		MergeHosts(inv, s.Hosts)
+		// As for a catalog: a manifest that exports or collects compiles
+		// only with the place where exports are kept. Nothing is kept here.
+		var exported []compile.Exported
+		if s.Exports != "" {
+			exported, _ = compile.LoadExports(s.Exports, func(name string) bool { _, ok := inv.Host(name); return ok })
+		}
 		for _, h := range inv.Hosts {
 			if r.Context().Err() != nil {
 				break
 			}
 			facts, _ := s.lastFacts(h.Name)
-			in := compile.Input{Manifest: s.Manifest, Host: h, Inventory: inv, Facts: facts, Extra: s.Extra, NoExports: true, SecretPlaceholders: true}
+			in := compile.Input{Manifest: s.Manifest, Host: h, Inventory: inv, Facts: facts, Extra: s.Extra, NoExports: s.Exports == "", Exports: exported, SecretPlaceholders: true}
 			if mods, err := compile.IncludedModules(in); err == nil {
 				res.HostModules[h.Name] = mods
 			}
