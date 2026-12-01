@@ -4,6 +4,33 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.6.0
+
+- **New: the inventory in the console.** Admins find *Inventory* in the
+  menu: the groups and their hosts, the modules and variables of groups
+  and hosts, the hosts and their addresses - to read and to change.
+  Before a change is saved the server shows what it means for every
+  host: the resources it gets, and the ones that leave it and are
+  removed from the host. It is saved in `inventory.yaml` itself, only
+  where it changes something; your comments and layout stay, and you
+  can go on editing the file by hand. It is off until
+  `sudo fleetreeve setup -console-inventory` (or the question setup
+  asks) turns it on: only then may the server write that one file. See
+  [docs/inventory.md](docs/inventory.md#in-the-console).
+- **New: modules by group.** A group or a host in the inventory can
+  name the modules its hosts get (`modules: [acme.nginx,
+  acme.nginx/tls]`), which is the same as including them in the
+  manifest for that group. See
+  [docs/inventory.md](docs/inventory.md#modules-by-group).
+- **New in the API:** `GET` and `POST /v1/inventory`, with a token of
+  their own (`fleetreeve token -api inventory`).
+- **Changed: a host's address is checked.** An inventory with an
+  address that starts with a hyphen or holds a space is refused: `ssh`
+  could have read it as an option.
+- The server keeps what each host last said about itself (`facts` in
+  its data directory), to work out the effect of a change between
+  runs.
+
 ## 0.5.0
 
 - **Changed: removal is part of every resource type.** What fleetreeve
