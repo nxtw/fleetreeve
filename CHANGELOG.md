@@ -4,6 +4,16 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.7.1
+
+- **Changed: the console's sections have room.** Log, Run, Inventory,
+  Modules, Secrets and Accounts open as a page of their own beside the
+  menu, over the whole width, and no longer as a narrow panel over the
+  overview; the menu shows which one is open. In Inventory and Modules
+  a field has its label beside it and a line between it and the next,
+  and text, tags and fields are larger. A host's details still slide
+  in from the side, a little wider.
+
 ## 0.7.0
 
 - **New: a Modules page in the console.** Every module installed in
