@@ -71,10 +71,12 @@ Pull mode (optional; nodes fetch their own catalog instead of being pushed to):
   fleetreeve pull   -server <url> -token-file <f> [options]
                                         On a node: fetch its catalog, apply, report
   fleetreeve status -reports <dir> [-i <inv>]    Last report of every node (on the server)
-  fleetreeve setup [-yes] [-container] [-vault-deploy]
+  fleetreeve setup [-yes] [-container] [-vault-deploy] [-console-inventory]
                                             Set up a fleetreeve server on this machine by answering a few
                                             questions (with sudo; -yes takes every default; -container
-                                            runs it in podman containers, -vault-deploy adds Vault)
+                                            runs it in podman containers, -vault-deploy adds Vault,
+                                            -console-inventory lets admins change the inventory in the
+                                            console)
   fleetreeve upgrade [-version <v>] [-from <dir>] [-with-hosts] [-plan] [-yes]
                                             Upgrade fleetreeve on this machine to the newest release (with
                                             sudo): fetch it, verify its checksums, install it the way this
@@ -92,7 +94,7 @@ Pull mode (optional; nodes fetch their own catalog instead of being pushed to):
   fleetreeve identity init|show|key              The server's own user and SSH key pair, so that
                                             nothing depends on personal accounts (init: with sudo)
   fleetreeve status -server <url> -secret-file <f>   The same, from anywhere, through the API
-  fleetreeve token  -secret-file <f> -api read|operator|exec|admin   Print a token for the server's HTTP API
+  fleetreeve token  -secret-file <f> -api read|operator|exec|secrets|inventory|admin   Print a token for the server's HTTP API
   fleetreeve dashboard -server <url> [options]   Web console for a fleetreeve server;
                                         -demo shows generated data instead
   fleetreeve user add|role|rm|list [name] -users <file> [-role viewer|operator|admin]
@@ -194,7 +196,7 @@ type options struct {
 	requireCert, newCert                         bool
 	domains                                      string
 	vaultImage, webNames                         string
-	vaultDeploy, container                       bool
+	vaultDeploy, container, consoleInventory     bool
 	rpm                                          string
 	reportTo                                     string
 	noReport                                     bool
@@ -289,6 +291,7 @@ func parse(cmd string, args []string) (*options, error) {
 	fs.StringVar(&o.webNames, "web-names", "", "")
 	fs.BoolVar(&o.vaultDeploy, "vault-deploy", false, "")
 	fs.BoolVar(&o.container, "container", false, "")
+	fs.BoolVar(&o.consoleInventory, "console-inventory", false, "")
 	fs.StringVar(&o.bootstrapUser, "bootstrap-user", "", "")
 	fs.StringVar(&o.rpm, "rpm", "", "")
 	fs.StringVar(&o.reportTo, "report-to", "", "")

@@ -380,3 +380,35 @@ body.signin { display: grid; grid-template-columns: 1fr; place-items: center; pa
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) { .cell, .segbar span { forced-color-adjust: none; } }
+
+/* inventory */
+.inv-label { font-size: 12px; font-weight: 650; color: var(--ink-3); margin-top: 6px; }
+.inv-tags { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.inv-tags .tag { margin: 0; display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 2px 4px 2px 8px; }
+.inv-tags .tag button { border: 0; background: none; color: var(--ink-3); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 3px; border-radius: 4px; }
+.inv-tags .tag button:hover { color: var(--failed-ink); background: color-mix(in srgb, var(--failed) 14%, transparent); }
+.res select, .inv-var input, .inv-add input { padding: 6px 9px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13.5px; min-width: 0; }
+.res select { justify-self: start; max-width: 100%; color: var(--accent); font-weight: 600; }
+.inv-var { display: grid; grid-template-columns: minmax(90px, 34%) 1fr auto; gap: 8px; align-items: center; }
+.inv-var input { width: 100%; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+.inv-var input:disabled { background: var(--surface-2); }
+.inv-var code { overflow-wrap: anywhere; }
+label.inv-var .inv-label { margin: 0; }
+.inv-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.inv-add input { flex: 1 1 220px; }
+.inv-pending { position: sticky; top: -18px; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 11px 14px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--drift) 55%, var(--line)); background: color-mix(in srgb, var(--drift) 13%, var(--surface)); }
+.inv-pending strong { flex: 1 1 auto; }
+.inv-pending.is-locked { position: static; border-color: var(--line-2); background: var(--surface-2); }
+.inv-pending p { flex: 1 1 100%; font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.inv-effect summary { cursor: pointer; font-weight: 600; }
+.inv-effect > div { padding: 2px 0 0 16px; overflow-wrap: anywhere; }
+.inv-effect.is-removed summary { color: var(--failed-ink); }
+.inv-effect.is-added summary { color: var(--ok-ink, var(--ink)); }
+.button:disabled { opacity: .5; cursor: not-allowed; }
+.inv-fold > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 9px; align-items: baseline; font-weight: 600; list-style-position: outside; }
+.inv-fold > summary::before { content: "▸"; color: var(--ink-3); font-size: 12px; width: 10px; }
+.inv-fold[open] > summary::before { content: "▾"; }
+.inv-fold > summary::-webkit-details-marker { display: none; }
+.inv-fold > summary { list-style: none; }
+.inv-fold > summary small { font-weight: 400; }
+.inv-fold[open] > summary { margin-bottom: 4px; }

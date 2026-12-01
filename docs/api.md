@@ -16,6 +16,8 @@ same port as the node endpoints. The full reference is
 | `POST /v1/hosts/{name}/actions` | ask a host to apply now, do a dry run, roll a resource back or release it | operator |
 | `POST /v1/hosts/{name}/actions` with `kind: command` | run a shell command on a host, as root | exec |
 | `GET /v1/actions` | requests waiting for hosts, and what hosts carried out lately (with command output) | operator |
+| `GET /v1/inventory` | the inventory as it is written, the modules to choose from, and whether the server may write the file | inventory |
+| `POST /v1/inventory` | change it: `{"version": "...", "changes": [...]}`; with `"dry_run": true` only say what it means for each host. See [Inventory](inventory.md#in-the-console) | inventory |
 | `GET /v1/secrets` | the names of the [secrets](secrets.md) and when each was last set; never a value | secrets |
 | `PUT /v1/secrets/{name}` | set a secret: `{"value": "..."}` | secrets |
 | `DELETE /v1/secrets/{name}` | remove one | secrets |
@@ -40,6 +42,7 @@ fleetreeve token -secret-file server.secret -api read      # may read
 fleetreeve token -secret-file server.secret -api operator  # may also ask hosts to run now and to roll resources back
 fleetreeve token -secret-file server.secret -api exec      # may also run shell commands on hosts, as root
 fleetreeve token -secret-file server.secret -api secrets   # may name, set and remove secrets, and nothing else
+fleetreeve token -secret-file server.secret -api inventory # may read and change the inventory, and nothing else
 fleetreeve token -secret-file server.secret -api admin     # may also change hosts and mint tokens
 ```
 

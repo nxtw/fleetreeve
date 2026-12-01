@@ -72,3 +72,79 @@ that address then - a wrong machine, or someone in between - receives
 your configuration and, with it, any secrets in it. Use it on networks you
 trust, for machines that come and go; the node's own link to the server
 stays verified regardless.
+
+## Modules by group
+
+A group or a host can name the [modules](modules.md) its hosts get,
+besides what the manifest includes:
+
+```yaml
+groups:
+  web:
+    hosts: [web1.example.com, web2.example.com]
+    modules: [acme.nginx, acme.nginx/tls]     # the module's main role, and its role tls
+    vars: {nginx_worker_connections: 2048}    # settings for them
+hosts:
+  web2.example.com:
+    modules: [acme.node_exporter]
+```
+
+It is the same as `- module: acme.nginx` under `include` in the
+manifest, with `when: host.groups has "web"`: the module's variables
+come from the same places, a role is included once however often it is
+asked for, and a host that leaves the group loses what the module gave
+it. Write it in the manifest when the order of includes matters, or
+when it takes more of a condition than a group. The modules have to be
+installed in the project (`fleetreeve module add`).
+
+## In the console
+
+Admins can change the inventory in the [web console](console.md):
+groups and their hosts, the modules and variables of groups and hosts,
+the hosts and their addresses. It is off until you turn it on, on the
+server:
+
+```sh
+sudo fleetreeve setup -console-inventory      # or answer yes to its question
+```
+
+That gives the server's own user the right to write `inventory.yaml` -
+that one file; the rest of your configuration stays root's - and gives
+the console its token for it.
+
+Things to know:
+
+- **It is a power.** Who may change the inventory decides what runs
+  on your hosts: a module, or a variable a manifest uses, is
+  configuration applied as root. It is for the console's admin role
+  only, and only where you turned it on.
+- **The file stays the one place.** A change from the console is made
+  in `inventory.yaml` itself, and only where it changes something: the
+  rest is left as you wrote it, comments included. You can go on
+  editing the file by hand. A change made against a file that has
+  changed in the meantime is refused, and asked for again.
+- **Nothing is saved unseen.** Before a change is saved, the server
+  works out what it means for every host, with what each host last
+  said about itself: the resources it gets, the ones that leave it,
+  the ones that change. What leaves a host is removed from it at its
+  next run, so that list is the one to read. A change that would leave
+  a host with a configuration that cannot be worked out - a module
+  that is not installed, say - is not saved.
+- **It is logged.** Who changed what is in the console's log and the
+  server's; the file as it was before each of the last twenty changes
+  is kept on the server, in `inventory-before` in its data directory
+  (`/var/lib/fleetreeve-server`).
+- **Hosts follow at their next run**, as with a change by hand.
+- **A variable's value** is typed as text, or as JSON for anything
+  else: `8080`, `true`, `["a", "b"]`. The data files (`data/`) are not
+  part of this; neither are secrets, which have a page of their own.
+- **Adding a host** in the console lets it in at the server; setting
+  the machine up is still `fleetreeve enroll`. Taking a host out stops
+  its configuration and leaves the machine as it is.
+- **Saving by rename.** An editor that saves a file by replacing it
+  (`sed -i`, some settings of vim) makes a new file that is root's
+  again; the console then says it may not write, and
+  `sudo fleetreeve setup -yes` puts the right back.
+- With your configuration in git, a change from the console is a
+  change in the working tree like any other: commit it, or keep the
+  console to reading by not turning this on.

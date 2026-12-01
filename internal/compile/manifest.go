@@ -27,6 +27,9 @@ type Include struct {
 	Vars     map[string]any
 	When     string
 	Line     int
+	// From says where the include comes from when that is not a line of
+	// the manifest: the inventory.
+	From string
 }
 
 // Decl is one resource declaration, possibly expanding to several resources

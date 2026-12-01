@@ -283,8 +283,20 @@ func (c *compiler) manifestWith(path string, outerDefaults, params, base map[str
 		return fmt.Errorf("%s: vars: %v", path, err)
 	}
 
-	for _, inc := range m.Includes {
+	includes := m.Includes
+	if len(c.stack) == 1 {
+		// The root manifest: the modules the inventory gives this host
+		// come after what the manifest itself includes.
+		for _, mf := range c.in.Inventory.HostModules(c.in.Host) {
+			name, role := mf.Split()
+			includes = append(includes[:len(includes):len(includes)], Include{Module: name, Role: role, From: "inventory, " + mf.From})
+		}
+	}
+	for _, inc := range includes {
 		origin := fmt.Sprintf("%s:%d", path, inc.Line)
+		if inc.From != "" {
+			origin = inc.From
+		}
 		if inc.When != "" {
 			ok, err := evalWhen(inc.When, data)
 			if err != nil {

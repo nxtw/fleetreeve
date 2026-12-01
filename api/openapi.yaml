@@ -239,6 +239,125 @@ paths:
                   results:
                     type: array
                     items: {$ref: "#/components/schemas/ActionResult"}
+  /v1/inventory:
+    get:
+      tags: [management]
+      summary: The inventory as it is written
+      description: |
+        Groups with their hosts, modules and variables, the hosts, and the
+        variables for all hosts - as the inventory file has them, nothing
+        filled in. Also the modules that are installed, to choose from, and
+        whether the server may write the file. Needs the `inventory` or the
+        `admin` token.
+      security: [{inventory: []}, {admin: []}]
+      responses:
+        "200":
+          description: The inventory.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: string, description: Names this text of the file; a change says which version it was made against.}
+                  writable: {type: boolean, description: The server may write the inventory file.}
+                  reason: {type: string, description: "Why not, when writable is false."}
+                  vars: {type: object, description: Variables for all hosts.}
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        hosts: {type: array, items: {type: string}}
+                        modules: {type: array, items: {type: string}, description: "`acme.nginx`, or `acme.nginx/tls` for another role than main."}
+                        vars: {type: object}
+                  hosts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        address: {type: string, description: Empty for a host that is reached by its name.}
+                        groups: {type: array, items: {type: string}}
+                        modules: {type: array, items: {type: string}}
+                        vars: {type: object}
+                  registered: {type: array, items: {type: object}, description: Hosts that were enrolled and are not in the file.}
+                  modules:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        version: {type: string}
+                        description: {type: string}
+                        roles: {type: array, items: {type: string}}
+                        settings: {type: object, description: Its variables and their defaults.}
+        "401": {description: Not the inventory or admin token.}
+    post:
+      tags: [management]
+      summary: Change the inventory
+      description: |
+        Makes changes in the inventory file itself; what they do not touch
+        stays as it was written, comments included. First it is worked out
+        what the change means for each host - which resources it gets,
+        which leave it (and are removed from the host), which change - and
+        with `dry_run` that is all that happens. A change that leaves a
+        host with a configuration that cannot be worked out is not saved.
+        Needs the `inventory` or the `admin` token.
+      security: [{inventory: []}, {admin: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, changes]
+              properties:
+                version: {type: string, description: The version the changes were made against (from GET).}
+                dry_run: {type: boolean, description: Say what it would mean and change nothing.}
+                by: {type: string, description: Who asks, for the log.}
+                changes:
+                  type: array
+                  items:
+                    type: object
+                    required: [kind]
+                    description: Only what is given changes.
+                    properties:
+                      kind: {type: string, enum: [group, host, vars]}
+                      name: {type: string, description: The group or the host.}
+                      remove: {type: boolean, description: Take the group or the host out.}
+                      hosts: {type: array, items: {type: string}, description: A group's members.}
+                      modules: {type: array, items: {type: string}}
+                      vars: {type: object, description: "Replaces the variables of the group, the host or (kind vars) the inventory."}
+                      address: {type: string, description: "How a host is reached; empty for by its name."}
+      responses:
+        "200":
+          description: What it means, and whether it was saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [preview, saved]}
+                  version: {type: string}
+                  checked: {type: integer, description: How many hosts were looked at.}
+                  hosts:
+                    type: array
+                    description: The hosts for which something changes.
+                    items:
+                      type: object
+                      properties:
+                        host: {type: string}
+                        new: {type: boolean}
+                        gone: {type: boolean}
+                        added: {type: array, items: {type: string}}
+                        removed: {type: array, items: {type: string}}
+                        changed: {type: array, items: {type: string}}
+                        error: {type: string}
+                        note: {type: string}
+        "401": {description: Not the inventory or admin token.}
+        "409": {description: "The file changed since `version`, or the server may not write it."}
+        "422": {description: The change cannot be made as asked.}
   /v1/secrets:
     get:
       tags: [management]
@@ -575,6 +694,7 @@ components:
     operator: {type: http, scheme: bearer, description: "`fleetreeve token -api operator` (the admin token works too)"}
     exec: {type: http, scheme: bearer, description: "`fleetreeve token -api exec`: may also run shell commands on hosts, as root"}
     secrets: {type: http, scheme: bearer, description: "`fleetreeve token -api secrets`: may name, set and remove secrets, and nothing else"}
+    inventory: {type: http, scheme: bearer, description: "`fleetreeve token -api inventory`: may read and change the inventory, and nothing else"}
     admin: {type: http, scheme: bearer, description: "`fleetreeve token -api admin`"}
     node: {type: http, scheme: bearer, description: "A host's own token."}
     join: {type: http, scheme: bearer, description: "A join token."}

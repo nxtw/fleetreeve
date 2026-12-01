@@ -18,14 +18,23 @@ import (
 // fakeServer answers like a fleetreeve server with one host that has a secret
 // in its variables.
 type fakeServer struct {
-	down     bool
-	operator bool
-	exec     bool
-	secrets  bool
-	sent     []string
+	down      bool
+	operator  bool
+	exec      bool
+	secrets   bool
+	inventory bool
+	sent      []string
 }
 
 func (f *fakeServer) CanSecrets() bool { return f.secrets }
+
+func (f *fakeServer) CanInventory() bool { return f.inventory }
+
+func (f *fakeServer) Inventory(_ context.Context, method string, body any) ([]byte, error) {
+	b, _ := json.Marshal(body)
+	f.sent = append(f.sent, method+" /v1/inventory "+string(b))
+	return []byte(`{"status":"saved"}`), nil
+}
 
 func (f *fakeServer) Secrets(_ context.Context, method, path string, body any) ([]byte, error) {
 	b, _ := json.Marshal(body)

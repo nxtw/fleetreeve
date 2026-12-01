@@ -20,6 +20,7 @@ and then does the work:
 | the certificate: make one, or use yours | make a self-signed one, valid 10 years |
 | whether to install the web console, its port, and the first administrator's name and password | yes, 8141, a made-up password shown once |
 | what the console may do: look, also run and roll back, also shell commands | run and roll back |
+| whether admins may change the [inventory in the console](inventory.md#in-the-console); the server then may write `inventory.yaml` | no |
 | the name of the server's own user for SSH | `fleetreeve` |
 | whether HashiCorp Vault is the certificate authority for hosts; then whether it runs somewhere already or should be run here in a container (podman), its address, the PKI engine and role, and - for a Vault that exists - either a file with the server's Vault token or an administrator's token to prepare Vault with | no |
 | whether this machine is itself the first host | yes |

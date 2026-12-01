@@ -533,6 +533,7 @@ async function whoami() {
     canExec = !!me.can_exec;
     $("nav-run").hidden = !me.can_act;
     $("nav-secrets").hidden = !me.can_secrets;
+    $("nav-inventory").hidden = !me.can_inventory;
     if (!me.login) return; // a console without accounts
     $("who").hidden = false;
     $("who-name").textContent = me.user;
@@ -656,13 +657,14 @@ const JOBS = {
   dryrun: { label: "Dry run", note: "Nothing was changed; shows what a run would do", icon: "M2.500 10s2.700-4.500 7.500-4.500S17.500 10 17.500 10s-2.700 4.500-7.500 4.500S2.500 10 2.500 10zM10 8.200a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600z" },
   request: { label: "Request", note: "Asked for by a person, from the console or the API", icon: "M10 9.500a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 16.500c.700-3 3-4.500 6-4.500s5.300 1.500 6 4.500" },
 };
-const jobOf = (e) => e.kind === "request" || e.kind === "secret" ? "request" : e.mode === "plan" ? "dryrun" : e.source === "push" ? "pushed" : "scheduled";
+const jobOf = (e) => e.kind === "request" || e.kind === "secret" || e.kind === "inventory" ? "request" : e.mode === "plan" ? "dryrun" : e.source === "push" ? "pushed" : "scheduled";
 function jobBadge(e) {
   const kind = jobOf(e), j = JOBS[kind];
   return el("span", { class: "job is-" + kind, title: j.note },
     el("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, el("path", { d: j.icon })), j.label);
 }
 function logText(e) {
+  if (e.kind === "inventory") return [`Inventory changed${e.requested_by ? ", by " + e.requested_by : ""}.`, (e.detail || "").split("\n").filter(Boolean).map((l) => el("div", { class: "log-change", text: l }))];
   if (e.kind === "secret") return ["Secret ", el("code", { text: e.resource }), ` ${e.request === "removed" ? "removed" : "set"}${e.requested_by ? ", by " + e.requested_by : ""}.`];
   if (e.kind === "request") {
     const how = e.request === "command" && e.exit != null ? (e.exit === 0 ? "finished" : `exit status ${e.exit}`) : e.status;
@@ -682,7 +684,7 @@ function logText(e) {
     s.ms != null ? ` (${(s.ms / 1000).toFixed(1)} s)` : "", e.cached ? ", on the cached catalog" : ""];
 }
 function logRow(e, withHost) {
-  const state = e.kind === "secret" ? "changed" : e.kind === "request" ? (e.status === "failed" || (e.exit != null && e.exit !== 0) ? "failed" : "changed") : e.state === "error" ? "failed" : e.state || "ok";
+  const state = e.kind === "secret" || e.kind === "inventory" ? "changed" : e.kind === "request" ? (e.status === "failed" || (e.exit != null && e.exit !== 0) ? "failed" : "changed") : e.state === "error" ? "failed" : e.state || "ok";
   const changes = e.changes || [];
   return el("div", { class: "log-row" + (state === "ok" ? " is-quiet" : "") },
     el("time", { datetime: e.time, text: fmtTime(e.time, true) }),
@@ -939,7 +941,225 @@ async function openSecrets(note) {
     el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: "Add a secret" })),
       el("div", { class: "res" }, add, el("p", { class: "muted", text: "Names are words separated by /. A value can be replaced later, but not read back: keep your own copy where you keep such things." })))].filter(Boolean));
 }
+// ---- inventory ----
+// The inventory as it is written: groups, their hosts, the modules and
+// variables of each. Changes are made to a copy here; nothing reaches the
+// server's file until they were looked at, per host, and saved.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A variable's value as it is typed: JSON where it reads as JSON (a
+// number, true, a list, a mapping), and text otherwise.
+const varText = (v) => typeof v === "string" && !looksJSON(v) ? v : JSON.stringify(v);
+function looksJSON(s) { try { JSON.parse(s); return true; } catch (_) { return false; } }
+const varValue = (s) => { try { return JSON.parse(s); } catch (_) { return s; } };
+
+function inventoryChanges(was, now) {
+  const out = [], by = (l) => Object.fromEntries(l.map((x) => [x.name, x]));
+  const wh = by(was.hosts), wg = by(was.groups), nh = by(now.hosts), ng = by(now.groups);
+  for (const h of now.hosts) {
+    const o = wh[h.name], c = { kind: "host", name: h.name };
+    if (!o || o.address !== h.address) if (o || h.address) c.address = h.address;
+    if (!same(o ? o.modules : [], h.modules)) c.modules = h.modules;
+    if (!same(o ? o.vars : {}, h.vars)) c.vars = h.vars;
+    if (!o || Object.keys(c).length > 2) out.push(c);
+  }
+  for (const g of now.groups) {
+    const o = wg[g.name], c = { kind: "group", name: g.name };
+    if (!o || !same(o.hosts, g.hosts)) c.hosts = g.hosts;
+    if (!same(o ? o.modules : [], g.modules)) c.modules = g.modules;
+    if (!same(o ? o.vars : {}, g.vars)) c.vars = g.vars;
+    if (!o || Object.keys(c).length > 2) out.push(c);
+  }
+  for (const g of was.groups) if (!ng[g.name]) out.push({ kind: "group", name: g.name, remove: true });
+  for (const h of was.hosts) if (!nh[h.name]) out.push({ kind: "host", name: h.name, remove: true });
+  if (!same(was.vars, now.vars)) out.push({ kind: "vars", vars: now.vars });
+  return out;
+}
+
+function changeText(c, was) {
+  const what = c.kind === "vars" ? "Variables for all hosts" : `${c.kind === "group" ? "Group" : "Host"} ${c.name}`;
+  if (c.remove) return `${what}: taken out of the inventory`;
+  const old = (c.kind === "vars" ? was : was[c.kind + "s"].find((x) => x.name === c.name)) || {};
+  const parts = old.name || c.kind === "vars" ? [] : ["new"];
+  const moved = (now, before, noun) => {
+    const plus = now.filter((x) => !before.includes(x)), minus = before.filter((x) => !now.includes(x));
+    if (plus.length) parts.push(`gets ${noun}${plus.length > 1 ? "s" : ""} ${plus.join(", ")}`);
+    if (minus.length) parts.push(`loses ${noun}${minus.length > 1 ? "s" : ""} ${minus.join(", ")}`);
+  };
+  if (c.hosts) moved(c.hosts, old.hosts || [], "host");
+  if (c.modules) moved(c.modules, old.modules || [], "module");
+  if (c.address != null) parts.push(c.address ? `reached at ${c.address}` : "reached by its name");
+  if (c.vars) {
+    const before = old.vars || {};
+    const set = Object.keys(c.vars).filter((k) => !same(before[k], c.vars[k])), gone = Object.keys(before).filter((k) => !(k in c.vars));
+    if (set.length) parts.push(`sets ${set.join(", ")}`);
+    if (gone.length) parts.push(`drops ${gone.join(", ")}`);
+  }
+  return `${what}: ${parts.join("; ") || "added"}`;
+}
+
+async function openInventory(note, draft) {
+  openPanel("Inventory", "Which hosts there are, the groups they are in, and the modules and variables each gets. Saved in the server's inventory file.");
+  const body = $("drawer-body");
+  let data;
+  try { data = await call("GET", "api/inventory"); } catch (e) {
+    body.replaceChildren(el("p", { class: "err", text: `The inventory could not be read: ${e.message}` }));
+    return;
+  }
+  const was = { vars: data.vars, groups: data.groups, hosts: data.hosts };
+  const now = draft || JSON.parse(JSON.stringify(was));
+  const error = el("p", { class: "signin-error", role: "alert", hidden: true });
+  const fail = (msg) => { error.textContent = msg; error.hidden = false; error.scrollIntoView({ block: "nearest" }); };
+  const settings = [...new Set(data.modules.flatMap((m) => Object.keys(m.settings || {})))].sort();
+  const defaults = Object.assign({}, ...data.modules.map((m) => m.settings || {}));
+  const moduleChoices = data.modules.flatMap((m) => m.roles.map((r) => ({ value: r === "main" ? m.name : `${m.name}/${r}`, title: m.description || "" })));
+  const edit = data.writable;
+
+  const tags = (list, remove, empty) => el("div", { class: "inv-tags" },
+    list.length ? list.map((x) => el("span", { class: "tag" }, x, edit && el("button", { type: "button", "aria-label": `Take ${x} out`, title: `Take ${x} out`, text: "×", onclick: () => remove(x) })))
+      : el("span", { class: "muted", text: empty }));
+  const picker = (label, choices, add) => {
+    if (!edit || !choices.length) return null;
+    const sel = el("select", { "aria-label": label, onchange: () => { if (sel.value) add(sel.value); } }, el("option", { value: "", text: label }),
+      choices.map((c) => el("option", { value: c.value ?? c, text: c.value ?? c, title: c.title })));
+    return sel;
+  };
+  const without = (list, x) => { list.splice(list.indexOf(x), 1); render(); };
+  const modulesOf = (o) => [el("div", { class: "inv-label", text: "Modules" }),
+    tags(o.modules, (m) => without(o.modules, m), "none"),
+    picker("Give a module…", moduleChoices.filter((c) => !o.modules.includes(c.value)), (m) => { o.modules.push(m); render(); })];
+  const varsOf = (o, id) => {
+    const rows = Object.keys(o.vars).map((k) => {
+      const value = el("input", { type: "text", value: varText(o.vars[k]), spellcheck: "false", "aria-label": `Value of ${k}`, disabled: !edit, onchange: () => { o.vars[k] = varValue(value.value); render(); } });
+      return el("div", { class: "inv-var" }, el("code", { text: k }), value,
+        edit && el("button", { class: "link is-danger", type: "button", text: "Remove", onclick: () => { delete o.vars[k]; render(); } }));
+    });
+    const name = el("input", { type: "text", placeholder: "variable", list: "inv-settings", spellcheck: "false", autocapitalize: "none", "aria-label": "Name of a new variable",
+      onchange: () => { if (name.value in defaults && !value.value) value.value = varText(defaults[name.value]); } });
+    const value = el("input", { type: "text", placeholder: "value", spellcheck: "false", "aria-label": "Its value" });
+    const add = edit && el("form", { class: "inv-var", onsubmit: (e) => { e.preventDefault();
+      const k = name.value.trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return fail("A variable's name is letters, digits and _, not starting with a digit.");
+      if (k in o.vars) return fail(`${k} is there already: change its value above.`);
+      o.vars[k] = varValue(value.value); render();
+    } }, name, value, el("button", { class: "link", type: "submit", text: "Add" }));
+    return [el("div", { class: "inv-label", text: "Variables" }), ...rows, !rows.length && !edit && el("span", { class: "muted", text: "none" }), add];
+  };
+  // Groups and hosts are folded to a line; the ones that were opened stay open.
+  const open = new Set();
+  const count = (n, one) => n ? plural(n, one) : null;
+  const fold = (id, isNew, name, summary, ...kids) => {
+    const d = el("details", { class: "res inv-fold", "data-id": id, open: open.has(id) || isNew },
+      el("summary", {}, el("code", { text: name }), isNew && el("span", { class: "tag", text: "new" }), el("small", { text: summary.filter(Boolean).join(" · ") })), ...kids);
+    return d;
+  };
+
+  function render() {
+    const top = body.scrollTop;
+    for (const d of body.querySelectorAll("details.inv-fold")) d.open ? open.add(d.dataset.id) : open.delete(d.dataset.id);
+    error.hidden = true;
+    const changes = inventoryChanges(was, now);
+    const bar = changes.length ? el("div", { class: "inv-pending", role: "status" },
+      el("strong", { text: `${plural(changes.length, "change")} not saved yet` }),
+      el("button", { class: "button", type: "button", text: "Review and save…", onclick: () => review(changes) }),
+      el("button", { class: "link", type: "button", text: "Discard", onclick: () => openInventory() })) : null;
+    const groups = now.groups.map((g) => {
+      const row = fold("g:" + g.name, !was.groups.some((x) => x.name === g.name), g.name,
+        [g.hosts.length ? plural(g.hosts.length, "host") : "no hosts", count(g.modules.length, "module"), count(Object.keys(g.vars).length, "variable")],
+        el("div", { class: "inv-label", text: "Hosts" }),
+        tags(g.hosts, (h) => without(g.hosts, h), "none yet"),
+        picker("Put a host in…", now.hosts.map((h) => h.name).filter((h) => !g.hosts.includes(h)), (h) => { g.hosts.push(h); render(); }),
+        modulesOf(g), varsOf(g, "g:" + g.name));
+      if (edit) row.append(el("div", { class: "actions" }, el("button", { class: "link is-danger", type: "button", text: "Remove group…", onclick: () => confirmIn(row,
+        `Remove the group ${g.name}? Its ${plural(g.hosts.length, "host")} stay in the inventory and lose what the group gave them.`, "Remove group",
+        () => { now.groups.splice(now.groups.indexOf(g), 1); render(); }) })));
+      return row;
+    });
+    const gname = el("input", { type: "text", placeholder: "name, for example web", autocapitalize: "none", spellcheck: "false", "aria-label": "Name of the new group" });
+    const addGroup = edit && el("form", { class: "inv-add", onsubmit: (e) => { e.preventDefault();
+      const n = gname.value.trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(n) || n === "all") return fail("A group's name is letters, digits, _ and -, starting with a letter, and not \"all\".");
+      if (now.groups.some((g) => g.name === n) || now.hosts.some((h) => h.name === n)) return fail(`${n} is there already.`);
+      now.groups.push({ name: n, hosts: [], modules: [], vars: {} }); render();
+    } }, gname, el("button", { class: "button is-quiet", type: "submit", text: "Add group" }));
+    const hosts = now.hosts.map((h) => {
+      const address = el("input", { type: "text", value: h.address, placeholder: "its name", spellcheck: "false", "aria-label": `Address of ${h.name}`, disabled: !edit,
+        onchange: () => { h.address = address.value.trim(); render(); } });
+      const inGroups = now.groups.filter((g) => g.hosts.includes(h.name)).map((g) => g.name);
+      const row = fold("h:" + h.name, !was.hosts.some((x) => x.name === h.name), h.name,
+        [inGroups.length ? inGroups.join(", ") : "in no group", h.address, count(h.modules.length, "module"), count(Object.keys(h.vars).length, "variable")],
+        el("label", { class: "inv-var" }, el("span", { class: "inv-label", text: "Reached at" }), address),
+        modulesOf(h), varsOf(h, "h:" + h.name));
+      if (edit) row.append(el("div", { class: "actions" }, el("button", { class: "link is-danger", type: "button", text: "Remove host…", onclick: () => confirmIn(row,
+        `Take ${h.name} out of the inventory? It gets no configuration any more; what is on it stays as it is.`, "Remove host",
+        () => { now.hosts.splice(now.hosts.indexOf(h), 1); for (const g of now.groups) if (g.hosts.includes(h.name)) g.hosts.splice(g.hosts.indexOf(h.name), 1); render(); }) })));
+      return row;
+    });
+    const hname = el("input", { type: "text", placeholder: "full name, for example web1.example.com", autocapitalize: "none", spellcheck: "false", "aria-label": "Full name of the new host" });
+    const addHost = edit && el("form", { class: "inv-add", onsubmit: (e) => { e.preventDefault();
+      const n = hname.value.trim().toLowerCase();
+      if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(n) || /\.\d+$/.test(n)) return fail("A host is called by its full name, with its domain: web1.example.com. An address goes in \"Reached at\".");
+      if (now.hosts.some((h) => h.name === n) || now.groups.some((g) => g.name === n)) return fail(`${n} is there already.`);
+      now.hosts.push({ name: n, address: "", groups: [], modules: [], vars: {} }); render();
+    } }, hname, el("button", { class: "button is-quiet", type: "submit", text: "Add host" }));
+    const registered = (data.registered || []).filter((r) => !now.hosts.some((h) => h.name === r.name)).map((r) => el("div", { class: "res" },
+      el("div", { class: "res-id" }, el("code", { text: r.name }), el("span", { class: "tag", text: "enrolled" })),
+      el("small", { text: `Not in the inventory file: the server keeps it since it was enrolled${(r.groups || []).length ? `, in ${r.groups.join(", ")}` : ""}.` }),
+      edit && el("div", { class: "actions" }, el("button", { class: "link", type: "button", text: "Put it in the inventory", onclick: () => {
+        now.hosts.push({ name: r.name, address: "", groups: [], modules: [], vars: {} });
+        for (const g of now.groups) if ((r.groups || []).includes(g.name)) g.hosts.push(r.name);
+        render();
+      } }))));
+    body.replaceChildren(...[note, !edit && el("div", { class: "inv-pending is-locked", role: "status" }, el("strong", { text: "The inventory can be read here, not changed" }), el("p", { text: data.reason })),
+      bar, error,
+      el("datalist", { id: "inv-settings" }, settings.map((s) => el("option", { value: s }))),
+      el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: now.groups.length ? plural(now.groups.length, "group") : "No groups yet" }),
+        el("small", { class: "muted", text: "A host gets the modules and variables of every group it is in." })), groups,
+        addGroup && el("div", { class: "res" }, addGroup)),
+      el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: plural(now.hosts.length, "host") }),
+        el("small", { class: "muted", text: "Adding a host here lets it in; fleetreeve enroll sets it up." })), hosts, registered,
+        addHost && el("div", { class: "res" }, addHost)),
+      el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: "Variables for all hosts" })),
+        el("div", { class: "res" }, varsOf(now, "all").slice(1))),
+      el("p", { class: "muted", text: "A value is text, or JSON for anything else: 8080, true, [\"a\", \"b\"], {\"key\": \"value\"}. A group's variables go over those for all hosts, a host's own over its groups'. Data files (data/) are not shown here." })].filter(Boolean));
+    body.scrollTop = top;
+    note = null;
+  }
+
+  async function review(changes) {
+    const top = body.scrollTop;
+    let res;
+    try { res = await call("POST", "api/inventory", { version: data.version, changes, dry_run: true }); } catch (e) { return fail(e.message); }
+    const blocked = res.hosts.some((h) => h.error);
+    const removes = res.hosts.reduce((n, h) => n + h.removed.length, 0);
+    const list = (title, ids, cls) => ids.length ? el("details", { class: "inv-effect " + cls }, el("summary", { text: title }), ids.map((id) => el("div", {}, el("code", { text: id })))) : null;
+    const hosts = res.hosts.map((h) => el("div", { class: "res" },
+      el("div", { class: "res-id" }, el("code", { text: h.host }), h.new && el("span", { class: "tag", text: "new" }), h.gone && el("span", { class: "tag", text: "leaves" })),
+      h.error && el("div", { class: "err", text: `Its configuration cannot be worked out with this change: ${h.error}` }),
+      h.note && el("small", { text: h.note[0].toUpperCase() + h.note.slice(1) + "." }),
+      list(`Gets ${plural(h.added.length, "resource")}`, h.added, "is-added"),
+      list(`Loses ${plural(h.removed.length, "resource")}: removed from the host, where fleetreeve put them there`, h.removed, "is-removed"),
+      list(`${plural(h.changed.length, "resource")} with other values`, h.changed, "is-changed")));
+    const save = el("button", { class: "button" + (removes ? " is-danger" : ""), type: "button", disabled: blocked, text: removes ? `Save, and have ${plural(removes, "resource")} removed` : "Save changes", onclick: async () => {
+      save.disabled = true;
+      try {
+        await call("POST", "api/inventory", { version: data.version, changes });
+        openInventory(el("div", { class: "secret", role: "status" }, el("p", { text: `${plural(changes.length, "change")} saved in the inventory. Hosts follow at their next run; "Apply now" under Run does it at once.` })));
+      } catch (e) { save.disabled = false; fail(e.message); }
+    } });
+    body.replaceChildren(error,
+      el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: `${plural(changes.length, "change")} to the inventory` })),
+        changes.map((c) => el("div", { class: "res" }, el("div", { class: "change", text: changeText(c, was) })))),
+      el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: res.hosts.length ? `What it means for ${plural(res.hosts.length, "host")}` : "Nothing changes on any host" }),
+        el("small", { class: "muted", text: `${plural(res.checked, "host")} checked` })),
+        res.hosts.length ? hosts : el("div", { class: "res" }, el("p", { class: "muted", text: "No host gets, loses or changes a resource by this." }))),
+      el("div", { class: "actions" }, save, el("button", { class: "link", type: "button", text: "Back to the changes", onclick: () => { render(); body.scrollTop = top; } })),
+      blocked ? el("p", { class: "err", text: "Not to be saved as it is: a host would be left without a configuration that can be worked out." }) : null);
+    body.scrollTop = 0;
+  }
+  render();
+}
 $("nav-secrets").addEventListener("click", () => openSecrets());
+$("nav-inventory").addEventListener("click", () => openInventory());
 $("change-password").addEventListener("click", openChangePassword);
 $("signout").addEventListener("click", async () => {
   await fetch("api/logout", { method: "POST", headers: { "X-Fleetreeve-Console": "1" } }).catch(() => {});
