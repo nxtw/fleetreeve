@@ -44,6 +44,11 @@ type InventoryResponse struct {
 	Registered []HostEntry `json:"registered"`
 	// Modules are the modules installed in the project, to choose from.
 	Modules []ModuleInfo `json:"modules"`
+	// HostModules says, per host, which modules its configuration
+	// includes as things are, and what asks for each: the manifest, the
+	// inventory, or another module. A host is left out when that cannot
+	// be worked out - it has not checked in yet, as a rule.
+	HostModules map[string][]compile.IncludedModule `json:"host_modules"`
 }
 
 // ModuleInfo describes an installed module.
@@ -148,6 +153,20 @@ func (s *Server) getInventory(w http.ResponseWriter, r *http.Request) {
 		res.Modules = append(res.Modules, ModuleInfo{Name: m.Name, Version: m.Version, Description: m.Description, Roles: roles, Settings: m.Vars})
 	}
 	sort.Slice(res.Modules, func(a, b int) bool { return res.Modules[a].Name < res.Modules[b].Name })
+	res.HostModules = map[string][]compile.IncludedModule{}
+	if len(inv.Hosts) <= 500 { // a compilation each: not for a page of thousands
+		MergeHosts(inv, s.Hosts)
+		for _, h := range inv.Hosts {
+			if r.Context().Err() != nil {
+				break
+			}
+			facts, _ := s.lastFacts(h.Name)
+			in := compile.Input{Manifest: s.Manifest, Host: h, Inventory: inv, Facts: facts, Extra: s.Extra, NoExports: true, SecretPlaceholders: true}
+			if mods, err := compile.IncludedModules(in); err == nil {
+				res.HostModules[h.Name] = mods
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 

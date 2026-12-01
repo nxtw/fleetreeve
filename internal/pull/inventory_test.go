@@ -74,6 +74,9 @@ func TestInventoryAPI(t *testing.T) {
 	if !inv.Writable || len(inv.Groups) != 1 || len(inv.Hosts) != 2 || len(inv.Modules) != 1 || inv.Modules[0].Roles[0] != "main" || inv.Modules[0].Settings["motd_text"] != "hello" {
 		t.Fatalf("inventory: %+v", inv)
 	}
+	if len(inv.HostModules) != 2 || len(inv.HostModules["a.example.com"]) != 0 {
+		t.Errorf("modules the hosts have: %+v", inv.HostModules)
+	}
 	strs := func(s ...string) *[]string { return &s }
 	change := InventoryRequest{Version: inv.Version, DryRun: true, By: "ann (console)", Changes: []compile.InventoryChange{
 		{Kind: "group", Name: "web", Hosts: strs("b.example.com"), Modules: strs("acme.motd")},
@@ -101,6 +104,10 @@ func TestInventoryAPI(t *testing.T) {
 	got, _ := os.ReadFile(s.Inventory)
 	if want := "# Who is who.\ngroups:\n  web:\n    hosts: [b.example.com] # the first\n    modules: [acme.motd]\n\nhosts:\n  a.example.com:\n  b.example.com:\n"; string(got) != want {
 		t.Errorf("the file:\n%s", got)
+	}
+	do("GET", "/v1/inventory", "inventory", nil, &inv)
+	if m := inv.HostModules["b.example.com"]; len(m) != 1 || m[0].Module != "acme.motd" || m[0].From != "inventory, group web" || !m[0].Inventory {
+		t.Errorf("modules of b after the change: %+v", inv.HostModules)
 	}
 	if code := do("POST", "/v1/inventory", "inventory", change, nil); code != http.StatusConflict {
 		t.Errorf("a change against an old version: %d", code)

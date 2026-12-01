@@ -92,7 +92,22 @@ func (d demoSource) Inventory(_ context.Context, method string, body any) ([]byt
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(pull.InventoryResponse{InventoryView: inv.View(), Version: version(), Writable: true, Registered: []pull.HostEntry{},
+		has := map[string][]compile.IncludedModule{}
+		for _, h := range inv.Hosts {
+			// Generated data has one module every host gets by its manifest.
+			list := []compile.IncludedModule{{Module: "acme.node_exporter", Role: "main", From: "site.yaml:12", Direct: true}}
+			for _, m := range inv.HostModules(h) {
+				name, role := m.Split()
+				if role == "" {
+					role = "main"
+				}
+				if name != "acme.node_exporter" || role != "main" {
+					list = append(list, compile.IncludedModule{Module: name, Role: role, From: "inventory, " + m.From, Direct: true, Inventory: true})
+				}
+			}
+			has[h.Name] = list
+		}
+		return json.Marshal(pull.InventoryResponse{InventoryView: inv.View(), Version: version(), Writable: true, Registered: []pull.HostEntry{}, HostModules: has,
 			Modules: []pull.ModuleInfo{
 				{Name: "acme.nginx", Version: "2.1.0", Description: "nginx as a web server or a proxy.", Roles: []string{"main", "tls"}, Settings: map[string]any{"nginx_worker_connections": 1024, "nginx_server_tokens": false}},
 				{Name: "acme.node_exporter", Version: "1.4.2", Description: "Metrics of the host, for Prometheus.", Roles: []string{"main"}, Settings: map[string]any{"node_exporter_listen": ":9100"}},

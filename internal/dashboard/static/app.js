@@ -1027,7 +1027,7 @@ async function openInventory(note, draft) {
     return sel;
   };
   const without = (list, x) => { list.splice(list.indexOf(x), 1); render(); };
-  const modulesOf = (o) => [el("div", { class: "inv-label", text: "Modules" }),
+  const modulesOf = (o, label) => [el("div", { class: "inv-label", text: label || "Modules" }),
     tags(o.modules, (m) => without(o.modules, m), "none"),
     picker("Give a module…", moduleChoices.filter((c) => !o.modules.includes(c.value)), (m) => { o.modules.push(m); render(); })];
   const varsOf = (o, id) => {
@@ -1046,6 +1046,17 @@ async function openInventory(note, draft) {
       o.vars[k] = varValue(value.value); render();
     } }, name, value, el("button", { class: "link", type: "submit", text: "Add" }));
     return [el("div", { class: "inv-label", text: "Variables" }), ...rows, !rows.length && !edit && el("span", { class: "muted", text: "none" }), add];
+  };
+  // What a host has as things are saved: every module its configuration
+  // includes, whoever asks for it - the manifest, a group, another module.
+  const has = data.host_modules || {};
+  const moduleName = (m) => m.role === "main" ? m.module : `${m.module}/${m.role}`;
+  const hasNow = (h) => {
+    const list = has[h.name];
+    if (!list) return was.hosts.some((x) => x.name === h.name) ? [el("div", { class: "inv-label", text: "Has now" }), el("span", { class: "muted", text: "Not known until the host has checked in." })] : null;
+    return [el("div", { class: "inv-label", text: `Has now, as saved: ${list.length ? plural(list.length, "module") : "no modules"}` }),
+      ...list.map((m) => el("div", { class: "inv-has" }, el("code", { text: moduleName(m) }),
+        el("small", { text: m.inventory ? m.from.replace("inventory, ", "the inventory: ") : m.direct ? `the manifest (${m.from})` : `through ${(m.from.match(/modules\/([^/]+)\//) || [])[1] || m.from}` })))];
   };
   // Groups and hosts are folded to a line; the ones that were opened stay open.
   const open = new Set();
@@ -1089,9 +1100,9 @@ async function openInventory(note, draft) {
         onchange: () => { h.address = address.value.trim(); render(); } });
       const inGroups = now.groups.filter((g) => g.hosts.includes(h.name)).map((g) => g.name);
       const row = fold("h:" + h.name, !was.hosts.some((x) => x.name === h.name), h.name,
-        [inGroups.length ? inGroups.join(", ") : "in no group", h.address, count(h.modules.length, "module"), count(Object.keys(h.vars).length, "variable")],
+        [inGroups.length ? inGroups.join(", ") : "in no group", h.address, count((has[h.name] || h.modules).length, "module"), count(Object.keys(h.vars).length, "variable")],
         el("label", { class: "inv-var" }, el("span", { class: "inv-label", text: "Reached at" }), address),
-        modulesOf(h), varsOf(h, "h:" + h.name));
+        modulesOf(h, "Modules of its own"), hasNow(h), varsOf(h, "h:" + h.name));
       if (edit) row.append(el("div", { class: "actions" }, el("button", { class: "link is-danger", type: "button", text: "Remove host…", onclick: () => confirmIn(row,
         `Take ${h.name} out of the inventory? It gets no configuration any more; what is on it stays as it is.`, "Remove host",
         () => { now.hosts.splice(now.hosts.indexOf(h), 1); for (const g of now.groups) if (g.hosts.includes(h.name)) g.hosts.splice(g.hosts.indexOf(h.name), 1); render(); }) })));

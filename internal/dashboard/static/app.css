@@ -412,3 +412,5 @@ label.inv-var .inv-label { margin: 0; }
 .inv-fold > summary { list-style: none; }
 .inv-fold > summary small { font-weight: 400; }
 .inv-fold[open] > summary { margin-bottom: 4px; }
+.inv-has { display: grid; grid-template-columns: minmax(90px, 46%) 1fr; gap: 8px; align-items: baseline; }
+.inv-has code { overflow-wrap: anywhere; }

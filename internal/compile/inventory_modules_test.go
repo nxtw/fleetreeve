@@ -1,6 +1,7 @@
 package compile
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,6 +60,25 @@ hosts:
 	if got := ids("b.example.com"); got != "file[/etc/site]" {
 		t.Errorf("b: %s", got)
 	}
+	// What a host has, and by what: the manifest, the inventory, another module.
+	write("modules/acme.base/module.yaml", "name: acme.base\nversion: 1.0.0\ndescription: The base.\n")
+	write("modules/acme.base/roles/main.yaml", "include:\n  - module: acme.motd\nresources:\n  - file: /etc/base\n    content: x\n")
+	write("site.yaml", "include:\n  - module: acme.base\n    when: host.groups has \"web\"\nresources:\n  - file: /etc/site\n    content: x\n")
+	a, _ := inv.Host("a.example.com")
+	mods, err := IncludedModules(Input{Manifest: filepath.Join(dir, "site.yaml"), Host: a, Inventory: inv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, m := range mods {
+		said = append(said, fmt.Sprintf("%s/%s from %s direct=%v inventory=%v", m.Module, m.Role, m.From, m.Direct, m.Inventory))
+	}
+	if got, want := strings.Join(said, "\n"), "acme.base/main from site.yaml:2 direct=true inventory=false\n"+
+		"acme.motd/main from modules/acme.base/roles/main.yaml:2 direct=false inventory=false\n"+
+		"acme.motd/issue from inventory, host a.example.com direct=true inventory=true"; got != want {
+		t.Errorf("modules of a:\n%s", got)
+	}
+	write("site.yaml", "resources:\n  - file: /etc/site\n    content: x\n")
 	// A module that is not installed is named with where it was asked for.
 	write("inventory.yaml", "groups:\n  web:\n    hosts: [a.example.com]\n    modules: [acme.nothere]\n")
 	inv, _ = LoadInventory(filepath.Join(dir, "inventory.yaml"))

@@ -70,6 +70,7 @@ type compiler struct {
 	composites map[string]*composite    // uses of composite types, by their own ID
 	used       map[string]*core.TypeDef // script types the catalog needs
 	roles      map[string]bool          // module roles already included, with their values
+	included   []IncludedModule         // the same, in the order they were included, for IncludedModules
 	depth      int
 	tree       *dataTree      // nil without a data layer
 	dataVars   map[string]any // this host's data
@@ -198,6 +199,50 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 		return nil, nil, err
 	}
 	return cat, c.exports, nil
+}
+
+// IncludedModule is a role of a module that a host's configuration
+// includes, and what asked for it.
+type IncludedModule struct {
+	Module string `json:"module"`
+	Role   string `json:"role"`
+	// From is where it is asked for: a line of a manifest (relative to
+	// the project), or "inventory, group web".
+	From string `json:"from"`
+	// Direct: the project asks for it itself - its manifest or its
+	// inventory - and not another module that builds on it.
+	Direct bool `json:"direct"`
+	// Inventory: it is the inventory that asks for it.
+	Inventory bool `json:"inventory,omitempty"`
+}
+
+// IncludedModules lists the module roles a host's configuration
+// includes, in the order they are included, each once.
+func IncludedModules(in Input) ([]IncludedModule, error) {
+	in.Facts, _ = wholeNumbers(in.Facts).(map[string]any)
+	in.Extra, _ = wholeNumbers(in.Extra).(map[string]any)
+	c, _, err := newCompiler(in)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.manifest(in.Manifest, nil, nil); err != nil {
+		return nil, err
+	}
+	dir := ""
+	if abs, err := filepath.Abs(in.Manifest); err == nil {
+		dir = filepath.Dir(abs) + string(filepath.Separator)
+	}
+	seen := map[string]bool{}
+	out := []IncludedModule{}
+	for _, m := range c.included {
+		// A role asked for twice with other values is one module to a reader.
+		if key := m.Module + "/" + m.Role; !seen[key] {
+			seen[key] = true
+			m.From = strings.TrimPrefix(m.From, dir)
+			out = append(out, m)
+		}
+	}
+	return out, nil
 }
 
 // newCompiler prepares a compilation: the host's inventory variables and
@@ -337,6 +382,11 @@ func (c *compiler) manifestWith(path string, outerDefaults, params, base map[str
 				continue
 			}
 			c.roles[string(key)] = true
+			role := inc.Role
+			if role == "" {
+				role = "main"
+			}
+			c.included = append(c.included, IncludedModule{Module: inc.Module, Role: role, From: origin, Direct: len(c.stack) == 1, Inventory: inc.From != ""})
 		}
 		if err := c.manifestWith(target, defaults, merge(params, iv), base); err != nil {
 			return err

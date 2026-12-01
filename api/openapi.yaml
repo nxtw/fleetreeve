@@ -282,6 +282,19 @@ paths:
                         modules: {type: array, items: {type: string}}
                         vars: {type: object}
                   registered: {type: array, items: {type: object}, description: Hosts that were enrolled and are not in the file.}
+                  host_modules:
+                    type: object
+                    description: "Per host, the modules its configuration includes as things are, and what asks for each. A host is left out when that cannot be worked out."
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          module: {type: string}
+                          role: {type: string}
+                          from: {type: string, description: "A line of a manifest, or `inventory, group web`."}
+                          direct: {type: boolean, description: The project asks for it itself, not another module.}
+                          inventory: {type: boolean, description: It is the inventory that asks for it.}
                   modules:
                     type: array
                     items:
