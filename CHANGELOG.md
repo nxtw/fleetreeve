@@ -4,6 +4,14 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.6.2
+
+- **New: the inventory page shows the modules a host has.** Each host
+  lists every module its configuration includes as things are saved,
+  and what gives it: a line of the manifest, a group or the host in
+  the inventory, or another module that builds on it. In the API it is
+  `host_modules` of `GET /v1/inventory`.
+
 ## 0.6.1
 
 - **Fixed: the console's overview left roles out.** "Every host, by
