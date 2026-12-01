@@ -4,6 +4,12 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.6.3
+
+- **Fixed: the modules a host has were not listed** where the manifest
+  exports or collects resources: the inventory page showed "not known"
+  for every host.
+
 ## 0.6.2
 
 - **New: the inventory page shows the modules a host has.** Each host

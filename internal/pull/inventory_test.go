@@ -29,13 +29,13 @@ func TestInventoryAPI(t *testing.T) {
 	}
 	write("modules/acme.motd/module.yaml", "name: acme.motd\nversion: 1.0.0\ndescription: A message.\nvars:\n  motd_text: hello\n")
 	write("modules/acme.motd/roles/main.yaml", "resources:\n  - file: /etc/motd\n    content: \"{{ .motd_text }}\"\n")
-	write("site.yaml", "resources:\n  - file: /etc/site\n    content: \"{{ .facts.os.family }}\"\n  - file: /etc/web\n    content: x\n    when: host.groups has \"web\"\n")
+	write("site.yaml", "resources:\n  - line: \"backend {{ .host.name }}\"\n    path: /etc/backends\n    line: \"server {{ .host.name }}\"\n    export: backends\n  - file: /etc/site\n    content: \"{{ .facts.os.family }}\"\n  - file: /etc/web\n    content: x\n    when: host.groups has \"web\"\n")
 	const start = "# Who is who.\ngroups:\n  web:\n    hosts: [a.example.com]   # the first\n\nhosts:\n  a.example.com:\n  b.example.com:\n"
 	write("inv.yaml", start)
 	secret := []byte(strings.Repeat("s", 40))
 	logged := &bytes.Buffer{}
 	s := &Server{Manifest: filepath.Join(dir, "site.yaml"), Inventory: filepath.Join(dir, "inv.yaml"), Secret: secret,
-		Reports: filepath.Join(dir, "data", "reports"), History: filepath.Join(dir, "data", "history"), Log: slog.New(slog.NewTextHandler(logged, nil))}
+		Exports: filepath.Join(dir, "data", "exports"), Reports: filepath.Join(dir, "data", "reports"), History: filepath.Join(dir, "data", "history"), Log: slog.New(slog.NewTextHandler(logged, nil))}
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
 	do := func(method, path, role string, body any, into any) int {
