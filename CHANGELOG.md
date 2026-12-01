@@ -4,6 +4,37 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.5.0
+
+- **Changed: removal is part of every resource type.** What fleetreeve
+  gives a host, it takes back when the resource leaves the host's
+  configuration - deleted from the manifest, a condition that no longer
+  holds, a host that left a group. Files, packages, accounts and
+  services did this; now every type does, and `fleetreeve types <type>`
+  says for each what leaving means. See
+  [docs/state-and-rollback.md](docs/state-and-rollback.md#removal).
+  - **`line`**: a line that fleetreeve wrote is taken out of the file
+    again.
+  - **A module's types**: a resource is removed the way its module says,
+    as a rule by applying it once more with `ensure: absent`. That also
+    works after the module itself has left the project: the host keeps
+    the type for it.
+  - **Data stays.** A directory with files in it that fleetreeve did not
+    put there, a database: kept, and the run says so.
+  - **`remove` on any resource** says otherwise: `remove: all` takes the
+    data too, `remove: nothing` leaves the resource as it is.
+- **Changed: modules must say how their work is undone, or they are
+  refused.** A type that runs a script needs `remove` (the parameters
+  that take a resource away, or `keep`, or `none`), and every `exec` in
+  a module needs `undo` (a command, or `none`). **Modules written for
+  0.4.0 or earlier do not load until they have both**; the error names
+  the file and what to add. The fleetreeve modules have them from
+  v0.19.0: update the modules of a project before upgrading its server.
+  See [docs/module-development.md](docs/module-development.md#removal).
+- What a host remembers now includes what it takes to remove a resource:
+  the parameters of a module's type, the digest of a line. A parameter
+  that holds a secret is left out, and the removal is done without it.
+
 ## 0.4.0
 
 - **Changed: a host that leaves a group loses what the group gave it.**
