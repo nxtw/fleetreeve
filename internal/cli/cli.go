@@ -24,7 +24,7 @@ import (
 	"github.com/nxtw/fleetreeve/internal/pull"
 	"github.com/nxtw/fleetreeve/internal/remote"
 	"github.com/nxtw/fleetreeve/internal/state"
-	_ "github.com/nxtw/fleetreeve/internal/types"
+	"github.com/nxtw/fleetreeve/internal/types"
 )
 
 // Version can be set at build time: -ldflags "-X fleetreeve/internal/cli.Version=1.2.3".
