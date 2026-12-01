@@ -422,3 +422,99 @@ label.inv-var .inv-label { margin: 0; }
 .mod-value.is-set > span { font-weight: 600; }
 .mod-value.is-set > span small { font-weight: 400; }
 .inv-add input[type="search"] { flex: 1 1 100%; }
+
+/* ---- room to read ----
+   The sections of the menu are pages: the whole width beside the rail,
+   on the page's own background, with their parts as cards. */
+.drawer.is-page { left: 232px; width: auto; border-left: 0; box-shadow: none; background: var(--page); transform: none; transition: none; }
+.drawer.is-page > header { padding: 30px 44px 20px; border-bottom: 0; }
+.drawer.is-page > header > div { max-width: 760px; }
+.drawer.is-page h2 { font-size: 27px; }
+.drawer.is-page #drawer-sub { font-size: 15px; color: var(--ink-2); margin-top: 6px; line-height: 1.5; }
+.drawer.is-page .drawer-body { padding: 6px 44px 64px; gap: 28px; grid-template-columns: minmax(0, 1000px); }
+.drawer.is-page .run { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); }
+.drawer.is-page .run-head { padding: 16px 22px; background: none; border-bottom: 1px solid var(--line); }
+.drawer.is-page .run-head strong { font-size: 17px; letter-spacing: -.01em; }
+.drawer.is-page .res, .drawer.is-page .quiet { padding: 16px 22px; font-size: 14.5px; gap: 8px; }
+.drawer.is-page .res:first-of-type, .drawer.is-page .run-head + .res { border-top: 0; }
+.drawer.is-page .res code, .drawer.is-page .change code { font-size: 13.5px; }
+.drawer.is-page .run-stats, .drawer.is-page .applied-tools { padding-left: 22px; padding-right: 22px; }
+.drawer.is-page .log-row { padding-left: 22px; padding-right: 22px; }
+.drawer.is-page > header .ghost.icon { background: var(--surface); }
+body.has-page { overflow: hidden; }
+.nav-item.is-here { background: rgba(77, 124, 255, .18); color: #fff; box-shadow: inset 2px 0 0 #5b8cff; }
+body.has-page .nav-item.is-current:not(.is-here) { background: none; color: inherit; box-shadow: none; }
+@media (max-width: 860px) {
+  .drawer.is-page { left: 0; }
+  .drawer.is-page > header { padding: 20px 18px 12px; }
+  .drawer.is-page .drawer-body { padding: 4px 16px 40px; gap: 20px; }
+  .drawer.is-page .res, .drawer.is-page .run-head { padding-left: 16px; padding-right: 16px; }
+}
+
+/* A host's panel keeps to the side, a little wider and less tight. */
+.drawer { width: min(720px, 100vw); }
+.drawer-body { gap: 20px; }
+.res { padding: 12px 16px; gap: 6px; font-size: 14px; }
+.run-head { padding: 12px 16px; }
+
+/* Fields: the label beside what it labels, a line between one and the next. */
+.inv-field { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 8px 20px; padding: 16px 0; border-top: 1px solid var(--line); align-items: start; }
+.inv-field > .inv-label { margin: 0; padding-top: 7px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+.inv-field-body { display: grid; gap: 10px; justify-items: start; min-width: 0; }
+.inv-field-body > * { max-width: 100%; }
+.inv-field-body > .inv-var, .inv-field-body > .inv-has, .inv-field-body > .mod-setting, .inv-field-body > input, .inv-field-body > .inv-effect { width: 100%; }
+.inv-field-body > input { padding: 8px 11px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 14px; max-width: 420px; }
+.inv-field-body > .muted { padding-top: 7px; font-size: 14px; }
+.drawer:not(.is-page) .inv-field { grid-template-columns: 1fr; gap: 6px; padding: 12px 0; }
+.drawer:not(.is-page) .inv-field > .inv-label { padding-top: 0; }
+@media (max-width: 1100px) { .inv-field { grid-template-columns: 1fr; gap: 6px; } .inv-field > .inv-label { padding-top: 0; } }
+
+/* Folded groups, hosts and modules: a line each; open, they stand apart. */
+.inv-fold > summary { padding: 3px 0; gap: 6px 12px; font-size: 15px; }
+.inv-fold > summary code { font-size: 14.5px !important; }
+.inv-fold > summary small { font-size: 13.5px; }
+.inv-fold > summary::before { font-size: 13px; width: 12px; }
+.inv-fold > summary:hover code { color: var(--accent); }
+.inv-fold[open] { background: color-mix(in srgb, var(--accent) 4%, var(--surface)); box-shadow: inset 3px 0 0 var(--accent); padding-bottom: 20px !important; }
+.inv-fold[open] > summary { margin-bottom: 10px; }
+.inv-fold[open] > p { font-size: 15px; color: var(--ink); max-width: 68ch; }
+.inv-fold[open] > .muted { font-size: 13.5px; }
+.inv-fold[open] > .actions { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* Controls with room to hit. */
+.inv-tags { gap: 7px; }
+.inv-tags .tag { font-size: 13.5px; padding: 4px 6px 4px 11px; border-radius: 7px; background: var(--surface); }
+.inv-tags .tag button { font-size: 16px; padding: 0 4px; }
+.res select, .inv-var input, .inv-add input { padding: 8px 11px; font-size: 14px; border-radius: 8px; }
+.inv-var { gap: 10px; }
+.inv-var input { font-size: 13.5px; }
+.inv-var code { font-size: 13.5px !important; }
+.inv-add { gap: 10px; }
+.inv-has { grid-template-columns: minmax(120px, 40%) 1fr; gap: 12px; padding: 3px 0; }
+.inv-has small { font-size: 13.5px; }
+.inv-pending { padding: 14px 18px; border-radius: 12px; top: 0; box-shadow: var(--shadow); }
+.drawer.is-page .inv-pending { top: 4px; }
+.inv-effect summary { padding: 3px 0; }
+.inv-effect > div { padding: 4px 0 0 18px; }
+
+/* Modules: a setting is its name, what it is for, and its values in a column. */
+.mod-setting { gap: 6px; padding: 14px 0; border-top: 1px solid var(--line); }
+.mod-setting:first-child { border-top: 0; padding-top: 4px; }
+.mod-setting > div:first-child { display: grid; gap: 2px; }
+.mod-setting > div:first-child code { font-size: 14px !important; font-weight: 600; }
+.mod-setting > div:first-child small { font-size: 13.5px; color: var(--ink-2); }
+.mod-value { grid-template-columns: minmax(160px, 44%) 1fr; gap: 14px; padding: 3px 0 3px 0; font-size: 13.5px; }
+.mod-value.is-set { background: color-mix(in srgb, var(--changed) 9%, transparent); margin: 0 -8px; padding: 5px 8px; border-radius: 6px; }
+
+/* Forms in a page keep to a readable width. */
+.drawer.is-page .run-form, .drawer.is-page .add-secret, .drawer.is-page form.confirm { max-width: 640px; }
+
+/* The log as a page: one sheet, a day at a time. */
+.drawer.is-page .log { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); padding: 6px 22px 10px; }
+.drawer.is-page .log-row { padding: 11px 0; font-size: 14px; gap: 10px; }
+.drawer.is-page .log-day { padding: 22px 0 10px; font-size: 14px; color: var(--ink); }
+.drawer.is-page .log-day + .log-row { border-top: 0; }
+.drawer.is-page .log-change { font-size: 13.5px; }
+.drawer.is-page .log-tools { background: var(--page); top: 0; margin: 0; padding: 4px 0 12px; border-bottom: 0; }
+.drawer.is-page .log-tools select { background: var(--surface); padding: 8px 11px; font-size: 14px; }
+.drawer.is-page .res.inv-fold:not([open]) { padding-top: 13px; padding-bottom: 13px; }

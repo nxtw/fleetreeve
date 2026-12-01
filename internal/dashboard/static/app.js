@@ -312,7 +312,7 @@ async function openHost(name) {
   $("drawer-title").textContent = name;
   $("drawer-sub").textContent = "Loading…";
   $("drawer-body").replaceChildren();
-  $("drawer").classList.add("is-open"); $("drawer").setAttribute("aria-hidden", "false"); $("scrim").hidden = false; $("drawer").focus();
+  showDrawer(null);
   let d;
   try {
     const r = await fetch("api/hosts/" + encodeURIComponent(name));
@@ -515,6 +515,8 @@ let mustChange = false;
 function closeDrawer() {
   if (mustChange) return;
   $("drawer").classList.remove("is-open"); $("drawer").setAttribute("aria-hidden", "true"); $("scrim").hidden = true;
+  document.body.classList.remove("has-page");
+  for (const b of document.querySelectorAll(".nav-item.is-here")) b.classList.remove("is-here");
 }
 
 // ---- tooltip ----
@@ -767,12 +769,24 @@ $("nav-log").addEventListener("click", () => openLog());
 let minPassword = 12;
 const ROLES = [["viewer", "Viewer: may look"], ["operator", "Operator: may also roll back"], ["admin", "Admin: may also manage accounts"]];
 
+// The sections of the menu open as a page of their own, beside the rail:
+// they are places to work in. A host's details, and a password to
+// change, slide in over what one was looking at.
+const PAGES = { Run: "nav-run", Log: "nav-log", Accounts: "nav-accounts", Secrets: "nav-secrets", Inventory: "nav-inventory", Modules: "nav-modules" };
+function showDrawer(page) {
+  const d = $("drawer");
+  d.classList.toggle("is-page", !!page);
+  document.body.classList.toggle("has-page", !!page);
+  for (const b of document.querySelectorAll(".nav-item")) b.classList.toggle("is-here", !!page && b.id === page);
+  d.classList.add("is-open"); d.setAttribute("aria-hidden", "false"); $("scrim").hidden = !!page; d.focus();
+  $("drawer-body").scrollTop = 0;
+}
 function openPanel(title, sub) {
   hideTip();
   $("drawer-title").textContent = title;
   $("drawer-sub").textContent = sub;
   $("drawer-body").replaceChildren();
-  $("drawer").classList.add("is-open"); $("drawer").setAttribute("aria-hidden", "false"); $("scrim").hidden = false; $("drawer").focus();
+  showDrawer(PAGES[title]);
 }
 
 async function call(method, path, body) {
@@ -945,6 +959,9 @@ async function openSecrets(note) {
     el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: "Add a secret" })),
       el("div", { class: "res" }, add, el("p", { class: "muted", text: "Names are words separated by /. A value can be replaced later, but not read back: keep your own copy where you keep such things." })))].filter(Boolean));
 }
+// A field: what it is on the left, the thing itself on the right.
+const invField = (label, ...kids) => el("div", { class: "inv-field" }, el("div", { class: "inv-label", text: label }), el("div", { class: "inv-field-body" }, ...kids));
+
 // ---- inventory ----
 // The inventory as it is written: groups, their hosts, the modules and
 // variables of each. Changes are made to a copy here; nothing reaches the
@@ -1031,10 +1048,11 @@ async function openInventory(note, draft) {
   // Only what would be new is offered: not a module the host has already,
   // by the manifest, a group or another module - nor, for a group, one
   // that every host in it has.
-  const modulesOf = (o, label, inUse) => [el("div", { class: "inv-label", text: label || "Modules" }),
+  const field = invField;
+  const modulesOf = (o, label, inUse) => field(label || "Modules",
     tags(o.modules, (m) => without(o.modules, m), "none"),
-    picker("Give a module…", moduleChoices.filter((c) => !o.modules.includes(c.value) && !(inUse && inUse.has(c.value))), (m) => { o.modules.push(m); render(); })];
-  const varsOf = (o, id) => {
+    picker("Give a module…", moduleChoices.filter((c) => !o.modules.includes(c.value) && !(inUse && inUse.has(c.value))), (m) => { o.modules.push(m); render(); }));
+  const varsOf = (o, id, bare) => {
     const rows = Object.keys(o.vars).map((k) => {
       const value = el("input", { type: "text", value: varText(o.vars[k]), spellcheck: "false", "aria-label": `Value of ${k}`, disabled: !edit, onchange: () => { o.vars[k] = varValue(value.value); render(); } });
       return el("div", { class: "inv-var" }, el("code", { text: k }), value,
@@ -1049,7 +1067,8 @@ async function openInventory(note, draft) {
       if (k in o.vars) return fail(`${k} is there already: change its value above.`);
       o.vars[k] = varValue(value.value); render();
     } }, name, value, el("button", { class: "link", type: "submit", text: "Add" }));
-    return [el("div", { class: "inv-label", text: "Variables" }), ...rows, !rows.length && !edit && el("span", { class: "muted", text: "none" }), add];
+    const parts = [...rows, !rows.length && !edit && el("span", { class: "muted", text: "none" }), add];
+    return bare ? parts : field("Variables", ...parts);
   };
   // What a host has as things are saved: every module its configuration
   // includes, whoever asks for it - the manifest, a group, another module.
@@ -1057,10 +1076,10 @@ async function openInventory(note, draft) {
   const moduleName = (m) => m.role === "main" ? m.module : `${m.module}/${m.role}`;
   const hasNow = (h) => {
     const list = has[h.name];
-    if (!list) return was.hosts.some((x) => x.name === h.name) ? [el("div", { class: "inv-label", text: "Has now" }), el("span", { class: "muted", text: "Not known until the host has checked in." })] : null;
-    return [el("div", { class: "inv-label", text: `Has now, as saved: ${list.length ? plural(list.length, "module") : "no modules"}` }),
+    if (!list) return was.hosts.some((x) => x.name === h.name) ? field("Has now", el("span", { class: "muted", text: "Not known until the host has checked in." })) : null;
+    return field("Has now, as saved", !list.length && el("span", { class: "muted", text: "no modules" }),
       ...list.map((m) => el("div", { class: "inv-has" }, el("code", { text: moduleName(m) }),
-        el("small", { text: m.inventory ? m.from.replace("inventory, ", "the inventory: ") : m.direct ? `the manifest (${m.from})` : `through ${(m.from.match(/modules\/([^/]+)\//) || [])[1] || m.from}` })))];
+        el("small", { text: m.inventory ? m.from.replace("inventory, ", "the inventory: ") : m.direct ? `the manifest (${m.from})` : `through ${(m.from.match(/modules\/([^/]+)\//) || [])[1] || m.from}` }))));
   };
   // usedBy: the modules a host has as saved, and those it gets by what
   // is being changed here - its own and its groups'.
@@ -1088,9 +1107,8 @@ async function openInventory(note, draft) {
     const groups = now.groups.map((g) => {
       const row = fold("g:" + g.name, !was.groups.some((x) => x.name === g.name), g.name,
         [g.hosts.length ? plural(g.hosts.length, "host") : "no hosts", count(g.modules.length, "module"), count(Object.keys(g.vars).length, "variable")],
-        el("div", { class: "inv-label", text: "Hosts" }),
-        tags(g.hosts, (h) => without(g.hosts, h), "none yet"),
-        picker("Put a host in…", now.hosts.map((h) => h.name).filter((h) => !g.hosts.includes(h)), (h) => { g.hosts.push(h); render(); }),
+        field("Hosts", tags(g.hosts, (h) => without(g.hosts, h), "none yet"),
+          picker("Put a host in…", now.hosts.map((h) => h.name).filter((h) => !g.hosts.includes(h)), (h) => { g.hosts.push(h); render(); })),
         modulesOf(g, null, g.hosts.length ? g.hosts.map(usedBy).reduce((all, one) => new Set([...all].filter((m) => one.has(m)))) : null), varsOf(g, "g:" + g.name));
       if (edit) row.append(el("div", { class: "actions" }, el("button", { class: "link is-danger", type: "button", text: "Remove group…", onclick: () => confirmIn(row,
         `Remove the group ${g.name}? Its ${plural(g.hosts.length, "host")} stay in the inventory and lose what the group gave them.`, "Remove group",
@@ -1110,7 +1128,7 @@ async function openInventory(note, draft) {
       const inGroups = now.groups.filter((g) => g.hosts.includes(h.name)).map((g) => g.name);
       const row = fold("h:" + h.name, !was.hosts.some((x) => x.name === h.name), h.name,
         [inGroups.length ? inGroups.join(", ") : "in no group", h.address, count((has[h.name] || h.modules).length, "module"), count(Object.keys(h.vars).length, "variable")],
-        el("label", { class: "inv-var" }, el("span", { class: "inv-label", text: "Reached at" }), address),
+        field("Reached at", address),
         modulesOf(h, "Modules of its own", usedBy(h.name)), hasNow(h), varsOf(h, "h:" + h.name));
       if (edit) row.append(el("div", { class: "actions" }, el("button", { class: "link is-danger", type: "button", text: "Remove host…", onclick: () => confirmIn(row,
         `Take ${h.name} out of the inventory? It gets no configuration any more; what is on it stays as it is.`, "Remove host",
@@ -1142,7 +1160,7 @@ async function openInventory(note, draft) {
         el("small", { class: "muted", text: "Adding a host here lets it in; fleetreeve enroll sets it up." })), hosts, registered,
         addHost && el("div", { class: "res" }, addHost)),
       el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: "Variables for all hosts" })),
-        el("div", { class: "res" }, varsOf(now, "all").slice(1))),
+        el("div", { class: "res" }, varsOf(now, "all", true))),
       el("p", { class: "muted", text: "A value is text, or JSON for anything else: 8080, true, [\"a\", \"b\"], {\"key\": \"value\"}. A group's variables go over those for all hosts, a host's own over its groups'. Data files (data/) are not shown here." })].filter(Boolean));
     body.scrollTop = top;
     note = null;
@@ -1217,19 +1235,17 @@ async function openModules() {
         m.description && el("p", { text: m.description }),
         m.source && el("div", { class: "muted", text: `Fetched as ${m.pinned || "?"} from ${m.source}${m.commit ? ` (commit ${m.commit.slice(0, 10)})` : ""}` }),
         m.roles.length > 1 && el("div", { class: "muted", text: `Roles: ${m.roles.join(", ")}` }),
-        el("div", { class: "inv-label", text: "On" }),
-        by.size ? [...by.entries()].map(([k, hs]) => el("div", { class: "inv-has" }, el("span", { text: some(hs, 4) }), el("small", { text: k })))
-          : el("span", { class: "muted", text: !m.roles.length ? "It brings resource types only: manifests use those." : typeHosts.length ? "No host has it as a whole; its resource types are used, see below." : "No host has it. Give it to a group or a host under Inventory." }),
-        el("div", { class: "inv-label", text: settings.length ? `Settings (${settings.length})` : "Settings" }),
-        settings.length ? settings.map((s) => el("div", { class: "mod-setting" },
+        invField("On", by.size ? [...by.entries()].map(([k, hs]) => el("div", { class: "inv-has" }, el("span", { text: some(hs, 4) }), el("small", { text: k })))
+          : el("span", { class: "muted", text: !m.roles.length ? "It brings resource types only: manifests use those." : typeHosts.length ? "No host has it as a whole; its resource types are used, see below." : "No host has it. Give it to a group or a host under Inventory." })),
+        invField(settings.length ? `Settings (${settings.length})` : "Settings", settings.length ? settings.map((s) => el("div", { class: "mod-setting" },
           el("div", {}, el("code", { text: s.name }), s.description && el("small", { text: " " + s.description })),
           el("div", { class: "mod-value" }, el("span", { class: "muted", text: "The module's own" }), el("code", { text: varText(s.default) })),
           s.set.map((v) => el("div", { class: "mod-value is-set" }, el("span", {}, v.where, el("small", { text: ` for ${some(v.hosts, 3)}` })), el("code", { text: varText(v.value) })))))
-          : el("span", { class: "muted", text: m.settings.length ? "None with that in its name." : "It has none." }),
-        types.length ? [el("div", { class: "inv-label", text: `Resource types (${types.length})` }),
-          ...types.map((t) => el("details", { class: "inv-effect" }, el("summary", {}, el("code", { text: t.name }), " ", el("small", { text: `${t.kind === "script" ? "runs on the host" : "made of other resources"}${(t.hosts || []).length ? `, used on ${some(t.hosts, 3)}` : ", not used"}` })),
+          : el("span", { class: "muted", text: m.settings.length ? "None with that in its name." : "It has none." })),
+        types.length ? invField(`Resource types (${types.length})`,
+          types.map((t) => el("details", { class: "inv-effect" }, el("summary", {}, el("code", { text: t.name }), " ", el("small", { text: `${t.kind === "script" ? "runs on the host" : "made of other resources"}${(t.hosts || []).length ? `, used on ${some(t.hosts, 3)}` : ", not used"}` })),
             t.description && el("div", { text: t.description }),
-            t.params.map((p) => el("div", {}, el("code", { text: p.name }), el("small", { text: ` ${p.type}${p.required ? ", required" : p.default != null ? `, ${varText(p.default)} when not given` : ""}${p.description ? ". " + p.description : ""}` })))))] : null);
+            t.params.map((p) => el("div", {}, el("code", { text: p.name }), el("small", { text: ` ${p.type}${p.required ? ", required" : p.default != null ? `, ${varText(p.default)} when not given` : ""}${p.description ? ". " + p.description : ""}` })))))) : null);
     });
     list.replaceChildren(el("div", { class: "run-head" }, el("strong", { text: q ? `${shown.length} of ${plural(data.modules.length, "module")}` : plural(data.modules.length, "module") }),
       el("small", { class: "muted", text: `${plural(data.hosts, "host")} looked at` })),
