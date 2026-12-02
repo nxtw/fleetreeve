@@ -668,7 +668,7 @@ async function openRun(preset) {
     });
   } }, el("label", { class: "field" }, "On", scope), el("div", { class: "choices", role: "radiogroup", "aria-label": "What to do" }, choices), commandBox, error,
     el("button", { class: "button", type: "submit", text: "Continue…" }));
-  $("drawer-body").replaceChildren(form, live, recent);
+  $("drawer-body").replaceChildren(el("section", { class: "run" }, el("div", { class: "run-head" }, el("strong", { text: "What to do, and where" })), form), live, recent);
 
   let mine = [];
   const refresh = async () => {
