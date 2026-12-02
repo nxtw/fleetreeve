@@ -4,6 +4,11 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.7.3
+
+- **Fixed: a change of the inventory showed in the log as
+  "[object HTMLDivElement]"** instead of what was changed.
+
 ## 0.7.2
 
 - **Changed: a host has a page with tabs.** Opening a host no longer

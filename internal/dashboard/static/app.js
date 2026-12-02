@@ -43,7 +43,8 @@ function el(tag, attrs, ...kids) {
     else if (k === "style") for (const [p, val] of Object.entries(v)) node.style.setProperty(p, val);
     else node.setAttribute(k, v === true ? "" : v);
   }
-  for (const kid of kids.flat()) if (kid != null && kid !== false) node.append(kid);
+  // Lists of children may be nested to any depth.
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) node.append(kid);
   return node;
 }
 
