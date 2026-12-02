@@ -12,6 +12,9 @@ minor version may change behaviour, and this file says where.
   what is known about the host), *Resources* (everything applied),
   *Earlier versions* (what can be rolled back) and *History* (the log of
   that host). The page stays on the tab you were on after an action.
+- **Changed: the pages of the console look alike.** Run is a card over
+  the page's width like the parts of every other page, tags have one
+  size everywhere, and everything that folds open has the same marker.
 - **Fixed: Overview, Hosts and Needs attention in the menu did nothing
   while a section was open as a page.** They now close it.
 
