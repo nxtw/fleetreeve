@@ -22,7 +22,11 @@ What it shows:
 - Hosts that failed or went quiet, a searchable and sortable host table,
   and per host the runs it reported: what changed, what failed and why,
   and where each resource is declared.
-- Which fleetreeve each host runs, in the table and in the host's panel,
+- A page per host, opened from the table, the matrix or the log, with
+  four tabs: *Summary* (the last run in figures, what it changed or could
+  not, and what is known about the host), *Resources*, *Earlier versions*
+  and *History*.
+- Which fleetreeve each host runs, in the table and on the host's page,
   marked "older" when it is behind the server. It is what the host's own
   last run reported, so a host that only a controller has run against
   (`fleetreeve apply` from elsewhere) shows none.
@@ -166,11 +170,12 @@ module is given to a group or a host under *Inventory*, a setting is
 changed where it is set, and modules are installed and updated on the
 server with `fleetreeve module`.
 
-**Rollback from the console.** A host's panel lists the earlier versions
+**Rollback from the console.** A host's page lists, under *Earlier
+versions*, the earlier versions
 the host has kept and the resources on hold, with *Roll back…* and
 *Release…* next to them. After a confirmation the request is queued on the
 server; the host collects it at its next check-in (within its pull
-interval), carries it out, and reports the outcome, which the panel then
+interval), carries it out, and reports the outcome, which the page then
 shows. A waiting request can be withdrawn. Nothing connects to the host:
 this is the same pull as always, with a request riding along.
 
