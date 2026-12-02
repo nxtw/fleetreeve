@@ -306,13 +306,21 @@ function renderTable() {
   }
 }
 
-// ---- host drawer ----
-async function openHost(name) {
+// ---- a host's page ----
+// A host opens as a page with tabs, so one thing is on screen at a time:
+// what the last run did, everything applied, what can be rolled back,
+// and its history.
+let hostTab = "summary", hostShown = "";
+async function openHost(name, tab) {
   hideTip();
+  clearInterval(runTimer);
+  logWatch?.disconnect();
+  if (tab) hostTab = tab; else if (name !== hostShown) hostTab = "summary";
+  hostShown = name;
   $("drawer-title").textContent = name;
   $("drawer-sub").textContent = "Loading…";
   $("drawer-body").replaceChildren();
-  showDrawer(null);
+  showDrawer("nav-hosts-item");
   let d;
   try {
     const r = await fetch("api/hosts/" + encodeURIComponent(name));
@@ -324,60 +332,96 @@ async function openHost(name) {
     $("drawer-body").replaceChildren(el("p", { class: "err", text: `This host's details could not be loaded: ${e.message}` }));
     return;
   }
+  if (name !== hostShown) return; // another host was opened meanwhile
   const h = d.host, state = d.state === "error" ? "failed" : d.state;
-  $("drawer-sub").textContent = EXPLAIN[state];
-  const body = [el("dl", { class: "kv" },
-    el("dt", { text: "State" }), el("dd", {}, pill(state)),
-    el("dt", { text: "Roles" }), el("dd", {}, h.groups.length ? h.groups.map((g) => el("span", { class: "tag", text: g })) : "none"),
-    el("dt", { text: "Version" }), versionCell("dd", h.version || ""),
-    el("dt", { text: "Known from" }), el("dd", { text: h.source === "registered" ? `Enrolment, on ${fmtDate(h.registered)}` : "The server's inventory file" }),
-    el("dt", { text: "History" }), el("dd", {}, el("button", { class: "link", type: "button", text: "Every run of this host", onclick: () => openLog(name) })))];
-  if (d.can_act) body.push(el("div", { class: "host-actions" },
-    el("button", { class: "button", type: "button", text: "Apply now", onclick: async () => { await ask(name, "apply"); } }),
-    el("button", { class: "button is-quiet", type: "button", text: "Dry run", onclick: async () => { await ask(name, "plan"); } }),
-    el("button", { class: "link", type: "button", text: canExec ? "Run a command…" : "More…", onclick: () => openRun(name) })));
+  $("drawer-sub").textContent = "";
   const pending = h.pending_actions || [];
-  if (pending.length) body.push(el("section", { class: "run" },
-    el("div", { class: "run-head" }, el("strong", { text: "Waiting for the host" })),
-    pending.map((a) => el("div", { class: "res" },
-      el("div", { class: "res-id" }, stateIcon("stale"), describe(a) + " ", a.resource && el("code", { text: a.resource }), a.command && el("code", { text: a.command })),
-      el("div", { class: "change", text: `Asked ${ago((Date.now() - Date.parse(a.queued)) / 1000)}${a.requested_by ? " by " + a.requested_by : ""}. The host usually picks this up within a minute.` }),
-      d.can_act && el("div", { class: "actions" }, el("button", { class: "link", type: "button", text: "Withdraw this request",
-        onclick: () => act(name, "DELETE", "/" + encodeURIComponent(a.id)) }))))));
-  if (!d.reports.length) body.push(el("p", { class: "muted", text: "No run has been reported for this host yet." }));
-  for (const rep of d.reports) {
-    const s = rep.summary, entry = (h.reports || []).find((e) => (e.manifest || "") === (rep.manifest || "")) || {};
-    const notable = (rep.results || []).filter((r) => r.status !== "ok" || r.refresh || r.held);
-    const stat = (n, label) => el("span", {}, el("b", { text: n }), " " + label);
-    body.push(el("section", { class: "run" },
-      el("div", { class: "run-head" }, el("strong", { text: rep.manifest || "Unnamed manifest" }), pill(entry.state === "error" ? "failed" : entry.state || "ok")),
-      el("div", { class: "run-stats" },
-        el("span", { text: `${rep.mode === "plan" ? "Dry run" : "Applied"} ${ago(entry.age_seconds)}, ${rep.source === "push" ? "pushed from a controller" : "pulled " + every(rep.interval)}` })),
-      el("div", { class: "run-stats" }, stat(s.total, "resources"), stat(s.changed + s.pending, rep.mode === "plan" ? "to change" : "changed"), stat(s.failed, "failed"), stat(s.skipped, "skipped"), stat(s.refreshed, "refreshed"),
-        el("span", { text: `${(s.ms / 1000).toFixed(1)} s` })),
-      rep.error && el("div", { class: "res" }, el("div", { class: "err", text: rep.error })),
-      rep.cached && el("div", { class: "quiet", text: "The server could not be reached, so the host enforced its cached catalog." }),
-      notable.length ? notable.map((r) => el("div", { class: "res" },
-        el("div", { class: "res-id" }, stateIcon({ changed: "changed", pending: "drift", failed: "failed", rolledback: "failed", skipped: "stale", ok: "ok" }[r.status] || "unknown"), el("code", { text: r.id })),
-        (r.changes || []).map((c) => el("div", { class: "change" }, `${c.prop}: `, el("code", { text: c.from }), " to ", el("code", { text: c.to }))),
-        r.refresh && el("div", { class: "change", text: rep.mode === "plan" ? "Would be restarted or re-run." : "Restarted or re-run because something it depends on changed." }),
-        r.drifted && el("div", { class: "change", text: "Changed on the host by something other than fleetreeve." }),
-        r.status === "rolledback" && el("div", { class: "change", text: "This change was undone automatically." }),
-        r.held && el("div", { class: "change", text: "Held after a manual rollback: not changed until it is released." }),
-        r.orphan && el("div", { class: "change", text: r.orphan === "remove" ? "Removed because it left the manifest." : r.orphan === "keep" ? "No longer in the manifest; it is data, so it stays." : "No longer in the manifest; left in place." }),
-        r.error && el("div", { class: "err", text: r.error }),
-        r.origin && el("small", { text: `Declared in ${r.origin}` })))
-        : el("div", { class: "quiet", text: s.total ? `All ${s.total} resources were already in their desired state.` : "This run managed no resources." }),
-      applied(rep),
-      (rep.actions || []).map((a) => el("div", { class: "res" },
-        el("div", { class: "res-id" }, stateIcon(a.status === "failed" ? "failed" : "ok"), `${a.kind === "release" ? "Release" : "Rollback"} of `, el("code", { text: a.resource })),
-        el("div", { class: a.status === "failed" ? "err" : "change", text: `${a.status === "failed" ? "Failed" : a.status === "released" ? "Released" : "Restored"}${a.requested_by ? ", asked by " + a.requested_by : ""}. ${a.detail || ""}` }))),
-      versions(name, rep, entry, pending, d.can_act)));
+  const reports = d.reports.map((rep) => ({ rep, entry: (h.reports || []).find((e) => (e.manifest || "") === (rep.manifest || "")) || {} }));
+  const several = reports.length > 1;
+  const count = (f) => reports.reduce((n, x) => n + f(x.rep), 0);
+  const tabs = [["summary", "Summary"],
+    ["resources", "Resources", count((rep) => (rep.results || []).filter((r) => !r.orphan).length)],
+    ["versions", "Earlier versions", count((rep) => (rep.restorable || []).length)],
+    ["history", "History"]];
+  if (!tabs.some(([id]) => id === hostTab)) hostTab = "summary";
+  const manifestHead = (x) => el("div", { class: "run-head" }, el("strong", { text: x.rep.manifest || "Unnamed manifest" }));
+
+  const summary = () => {
+    const out = [];
+    if (pending.length) out.push(el("section", { class: "run" },
+      el("div", { class: "run-head" }, el("strong", { text: "Waiting for the host" })),
+      pending.map((a) => el("div", { class: "res" },
+        el("div", { class: "res-id" }, stateIcon("stale"), describe(a) + " ", a.resource && el("code", { text: a.resource }), a.command && el("code", { text: a.command })),
+        el("div", { class: "change", text: `Asked ${ago((Date.now() - Date.parse(a.queued)) / 1000)}${a.requested_by ? " by " + a.requested_by : ""}. The host usually picks this up within a minute.` }),
+        d.can_act && el("div", { class: "actions" }, el("button", { class: "link", type: "button", text: "Withdraw this request",
+          onclick: () => act(name, "DELETE", "/" + encodeURIComponent(a.id)) }))))));
+    if (!reports.length) out.push(el("p", { class: "muted", text: "No run has been reported for this host yet." }));
+    for (const { rep, entry } of reports) {
+      const s = rep.summary, plan = rep.mode === "plan";
+      const notable = (rep.results || []).filter((r) => r.status !== "ok" || r.refresh || r.held);
+      const figure = (n, label, tone) => el("div", { class: "host-fig" + (n && tone ? " is-" + tone : "") }, el("b", { text: n }), el("span", { text: label }));
+      out.push(el("section", { class: "run" },
+        el("div", { class: "run-head" },
+          el("div", {}, el("strong", { text: several ? `Last run of ${rep.manifest || "the unnamed manifest"}` : "Last run" }),
+            el("p", { class: "muted", text: `${several ? "" : `Manifest ${rep.manifest || "without a name"}, `}${plan ? "dry run" : "applied"} ${ago(entry.age_seconds)} in ${(s.ms / 1000).toFixed(1)} s, ${rep.source === "push" ? "pushed from a controller" : "pulled " + every(rep.interval)}`.replace(/^./, (c) => c.toUpperCase()) })),
+          pill(entry.state === "error" ? "failed" : entry.state || "ok")),
+        el("div", { class: "host-figs" }, figure(s.total, "resources"), figure(s.changed + s.pending, plan ? "to change" : "changed", "changed"),
+          figure(s.failed, "failed", "failed"), figure(s.skipped, "skipped"), figure(s.refreshed, "refreshed")),
+        rep.error && el("div", { class: "res" }, el("div", { class: "err", text: rep.error })),
+        rep.cached && el("div", { class: "quiet", text: "The server could not be reached, so the host enforced its cached catalog." }),
+        notable.length ? [el("div", { class: "versions-head", text: plan ? "What a run would do" : "What this run did" }), ...notable.map((r) => el("div", { class: "res" },
+          el("div", { class: "res-id" }, stateIcon({ changed: "changed", pending: "drift", failed: "failed", rolledback: "failed", skipped: "stale", ok: "ok" }[r.status] || "unknown"), el("code", { text: r.id })),
+          (r.changes || []).map((c) => el("div", { class: "change" }, `${c.prop}: `, el("code", { text: c.from }), " to ", el("code", { text: c.to }))),
+          r.refresh && el("div", { class: "change", text: plan ? "Would be restarted or re-run." : "Restarted or re-run because something it depends on changed." }),
+          r.drifted && el("div", { class: "change", text: "Changed on the host by something other than fleetreeve." }),
+          r.status === "rolledback" && el("div", { class: "change", text: "This change was undone automatically." }),
+          r.held && el("div", { class: "change", text: "Held after a manual rollback: not changed until it is released." }),
+          r.orphan && el("div", { class: "change", text: r.orphan === "remove" ? "Removed because it left the manifest." : r.orphan === "keep" ? "No longer in the manifest; it is data, so it stays." : "No longer in the manifest; left in place." }),
+          r.error && el("div", { class: "err", text: r.error }),
+          r.origin && el("small", { text: `Declared in ${r.origin}` })))]
+          : el("div", { class: "quiet", text: s.total ? `All ${s.total} resources were already in their desired state.` : "This run managed no resources." }),
+        (rep.actions || []).map((a) => el("div", { class: "res" },
+          el("div", { class: "res-id" }, stateIcon(a.status === "failed" ? "failed" : "ok"), `${a.kind === "release" ? "Release" : "Rollback"} of `, el("code", { text: a.resource })),
+          el("div", { class: a.status === "failed" ? "err" : "change", text: `${a.status === "failed" ? "Failed" : a.status === "released" ? "Released" : "Restored"}${a.requested_by ? ", asked by " + a.requested_by : ""}. ${a.detail || ""}` })))));
+    }
+    out.push(el("section", { class: "run" },
+      el("div", { class: "run-head" }, el("strong", { text: "About this host" })),
+      el("dl", { class: "kv" },
+        el("dt", { text: "Roles" }), el("dd", {}, h.groups.length ? h.groups.map((g) => el("span", { class: "tag", text: g })) : "none"),
+        el("dt", { text: "Version" }), versionCell("dd", h.version || ""),
+        el("dt", { text: "Known from" }), el("dd", { text: h.source === "registered" ? `Enrolment, on ${fmtDate(h.registered)}` : "The server's inventory file" }))));
+    return out;
+  };
+  const resources = () => {
+    const out = reports.map((x) => { const list = applied(x.rep); return list && el("section", { class: "run" }, several && manifestHead(x), list); }).filter(Boolean);
+    return out.length ? out : [el("p", { class: "muted", text: "This host has not reported any resources yet." })];
+  };
+  const earlier = () => {
+    const out = reports.map((x) => { const list = versions(name, x.rep, x.entry, pending, d.can_act); return list && el("section", { class: "run" }, several && manifestHead(x), list); }).filter(Boolean);
+    if (!out.length) return [el("p", { class: "muted", text: "Nothing to roll back to: fleetreeve has not changed anything on this host that it keeps an earlier version of." })];
+    if (!d.can_act) out.push(el("p", { class: "muted", text: "You can look but not roll back here: that needs an account with the operator role, on a console set up for it." }));
+    return out;
+  };
+  const panes = { summary, resources, versions: earlier, history: () => logView(name, true) };
+
+  const pane = el("div", { class: "host-pane", role: "tabpanel" });
+  const buttons = tabs.map(([id, label, n]) => el("button", { class: "tab", role: "tab", type: "button", onclick: () => { hostTab = id; draw(); } },
+    label, n != null && el("span", { class: "tab-n", text: n })));
+  function draw() {
+    logWatch?.disconnect();
+    buttons.forEach((b, i) => b.setAttribute("aria-selected", String(tabs[i][0] === hostTab)));
+    pane.replaceChildren(...panes[hostTab]());
   }
-  if (!d.can_act && d.reports.some((r) => (r.restorable || []).length)) {
-    body.push(el("p", { class: "muted", text: "You can look but not roll back here: that needs an account with the operator role, on a console set up for it." }));
-  }
-  $("drawer-body").replaceChildren(...body);
+  $("drawer-body").replaceChildren(
+    el("div", { class: "host-top" },
+      el("p", { class: "host-state" }, pill(state), " ", EXPLAIN[state]),
+      d.can_act && el("div", { class: "host-actions" },
+        el("button", { class: "button", type: "button", text: "Apply now", onclick: async () => { await ask(name, "apply"); } }),
+        el("button", { class: "button is-quiet", type: "button", text: "Dry run", onclick: async () => { await ask(name, "plan"); } }),
+        el("button", { class: "link", type: "button", text: canExec ? "Run a command…" : "More…", onclick: () => openRun(name) }))),
+    el("div", { class: "tabs", role: "tablist", "aria-label": "Parts of this host" }, buttons),
+    pane);
+  draw();
 }
 // ---- everything applied on a host ----
 // Where a resource is declared: a module, a role, or another manifest.
@@ -705,13 +749,13 @@ function logRow(e, withHost) {
             c.drifted && " (was changed outside fleetreeve)"])),
       changes.length > 8 && el("div", { class: "log-change", text: `and ${changes.length - 8} more` })));
 }
-async function openLog(host) {
-  clearInterval(runTimer);
-  logWatch?.disconnect();
-  openPanel("Log", "Every run hosts reported and every request they carried out. Newest first; scroll down to go back in time.");
+// The log as a list that loads older entries as one scrolls: for every
+// host with a choice of host, or `fixed` to one host.
+function logView(host, fixed) {
   let cursor = "", busy = false, ended = false, day = "", shown = 0, generation = 0;
-  const pick = el("select", { "aria-label": "Which host" }, el("option", { value: "", text: "All hosts" }),
+  const pick = el("select", { "aria-label": "Which host", hidden: !!fixed }, el("option", { value: "", text: "All hosts" }),
     hosts.map((h) => h.name).sort().map((n) => el("option", { value: n, selected: n === host, text: n })));
+  const who = () => fixed ? host : pick.value;
   const only = el("button", { class: "chip", type: "button", "aria-pressed": "false", text: "Only changes and failures" });
   const again = el("button", { class: "link", type: "button", text: "Newest" });
   const list = el("div", { class: "log" });
@@ -722,7 +766,7 @@ async function openLog(host) {
     busy = true;
     more.textContent = "Loading…";
     const mine = generation, q = new URLSearchParams({ limit: "100" });
-    if (pick.value) q.set("host", pick.value);
+    if (who()) q.set("host", who());
     if (only.getAttribute("aria-pressed") === "true") q.set("only", "changes");
     if (cursor) q.set("before", cursor);
     try {
@@ -731,7 +775,7 @@ async function openLog(host) {
       for (const e of page.events) {
         const d = fmtDay(e.time);
         if (d !== day) { day = d; list.append(el("h3", { class: "log-day", text: d })); }
-        list.append(logRow(e, !pick.value));
+        list.append(logRow(e, !who()));
       }
       shown += page.events.length;
       cursor = page.next;
@@ -750,18 +794,25 @@ async function openLog(host) {
   const restart = () => {
     generation++; cursor = ""; busy = false; ended = false; day = ""; shown = 0;
     list.replaceChildren(); more.hidden = false; note.hidden = true;
-    $("drawer-body").scrollTop = 0;
+    if (!fixed) $("drawer-body").scrollTop = 0;
     load();
   };
   pick.addEventListener("change", restart);
   only.addEventListener("click", () => { only.setAttribute("aria-pressed", String(only.getAttribute("aria-pressed") !== "true")); restart(); });
   again.addEventListener("click", restart);
   more.addEventListener("click", load);
-  $("drawer-body").replaceChildren(el("div", { class: "log-tools" }, pick, only, again), list, more, note);
   // Reaching the end of what is shown fetches the next, older, page.
+  logWatch?.disconnect();
   logWatch = new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting)) load(); }, { root: $("drawer-body"), rootMargin: "400px" });
   logWatch.observe(more);
   load();
+  return [el("div", { class: "log-tools" }, pick, only, again), list, more, note];
+}
+async function openLog(host) {
+  clearInterval(runTimer);
+  logWatch?.disconnect();
+  openPanel("Log", "Every run hosts reported and every request they carried out. Newest first; scroll down to go back in time.");
+  $("drawer-body").replaceChildren(...logView(host));
 }
 $("nav-log").addEventListener("click", () => openLog());
 
@@ -770,8 +821,8 @@ let minPassword = 12;
 const ROLES = [["viewer", "Viewer: may look"], ["operator", "Operator: may also roll back"], ["admin", "Admin: may also manage accounts"]];
 
 // The sections of the menu open as a page of their own, beside the rail:
-// they are places to work in. A host's details, and a password to
-// change, slide in over what one was looking at.
+// they are places to work in, and so is a host. A password to change
+// slides in over what one was looking at.
 const PAGES = { Run: "nav-run", Log: "nav-log", Accounts: "nav-accounts", Secrets: "nav-secrets", Inventory: "nav-inventory", Modules: "nav-modules" };
 function showDrawer(page) {
   const d = $("drawer");
@@ -1299,6 +1350,9 @@ $("drawer-close").addEventListener("click", closeDrawer);
 $("scrim").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 window.addEventListener("resize", () => data && renderTrend(data.history || []));
+
+// The overview's own menu items leave whatever page is open.
+for (const a of document.querySelectorAll(".nav-item[data-nav]")) a.addEventListener("click", closeDrawer);
 
 // Highlight the rail item of the section in view.
 const spy = new IntersectionObserver((entries) => {

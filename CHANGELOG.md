@@ -4,6 +4,17 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.7.2
+
+- **Changed: a host has a page with tabs.** Opening a host no longer
+  slides a panel in with everything below each other. It opens as a page
+  with four tabs: *Summary* (the last run in figures, what it did, and
+  what is known about the host), *Resources* (everything applied),
+  *Earlier versions* (what can be rolled back) and *History* (the log of
+  that host). The page stays on the tab you were on after an action.
+- **Fixed: Overview, Hosts and Needs attention in the menu did nothing
+  while a section was open as a page.** They now close it.
+
 ## 0.7.1
 
 - **Changed: the console's sections have room.** Log, Run, Inventory,
