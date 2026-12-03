@@ -1317,6 +1317,82 @@ async function openModules() {
 // ---- exported resources ----
 // What hosts offer each other: per tag, who exports what, who took it
 // in, and who has yet to catch up.
+// The picture of it: a lane per tag, from the hosts that export, through
+// the server that keeps it, to the hosts that collect. What moves has
+// been taken in; a dotted line waits for a host's next run, or for a host
+// to collect it at all. Identity is the lane and its labels; colour only
+// says which of those three it is.
+function exportsMap(groups, onTag) {
+  const W = 960, ROW = 56, BOX = 44, LX = 24, BW = 220, MX = 380, MW = 200, PX = 400, PW = 160, RX = W - LX - BW, HEAD = 46;
+  const names = new Set(groups.flatMap((g) => [...g.exports.map((e) => e.host), ...g.collects.map((c) => c.host)]));
+  const shorts = [...names].map((n) => n.split(".")[0]);
+  const unique = new Set(shorts).size === shorts.length;
+  const short = (n) => { const t = unique ? n.split(".")[0] : n; return t.length > 27 ? t.slice(0, 26) + "…" : t; };
+  const svg = el("svg", { class: "exp-map", viewBox: `0 0 ${W} 100`, role: "img" });
+  const text = (x, y, cls, t) => el("text", { x, y, class: cls, text: t });
+  const lines = [], boxes = [], said = [];
+  let y = HEAD, moving = 0;
+  for (const g of groups) {
+    // Left: who exports. Right: who collects. More than four become one.
+    const by = new Map();
+    for (const e of g.exports) by.set(e.host, (by.get(e.host) || 0) + 1);
+    let left = [...by.entries()].map(([host, n]) => ({ host, name: short(host), sub: n > 1 ? plural(n, "resource") : "" }));
+    if (left.length > 4) left = [{ name: plural(left.length, "host"), sub: plural(g.exports.length, "resource"), stack: true }];
+    if (!left.length) left = [{ name: "No host yet", sub: "nothing is exported", none: true }];
+    const cs = new Map();
+    for (const c of g.collects) { const o = cs.get(c.host) || { host: c.host, took: 0, behind: false }; o.took += c.took.length; o.behind = o.behind || c.behind; cs.set(c.host, o); }
+    const all = [...cs.values()], late = all.filter((c) => c.behind), fine = all.filter((c) => !c.behind);
+    const one = (c) => ({ host: c.host, name: short(c.host), sub: c.behind ? "waits for its next run" : c.took ? `${c.took} taken in` : "nothing to take in yet", wait: c.behind });
+    let right = all.length <= 4 ? all.map(one) : [
+      ...(fine.length ? [{ name: plural(fine.length, "host"), sub: "up to date", stack: true }] : []),
+      ...(late.length > 3 ? [{ name: plural(late.length, "host"), sub: "wait for their next run", stack: true, wait: true }] : late.map(one))];
+    if (!right.length) right = [{ name: "No host", sub: "applied nowhere", none: true }];
+    const h = Math.max(left.length, right.length) * ROW + 40, cy = y + h / 2 - 8;
+    const at = (i, n) => cy + (i - (n - 1) / 2) * ROW;
+    left.forEach((b, i) => {
+      const by = at(i, left.length);
+      if (!b.none) lines.push({ d: `M${LX + BW} ${by}C${(LX + BW + PX) / 2} ${by} ${(LX + BW + PX) / 2} ${cy} ${PX} ${cy}`, cls: "is-flow" });
+      boxes.push({ ...b, x: LX, y: by });
+    });
+    right.forEach((b, i) => {
+      const by = at(i, right.length);
+      if (g.exports.length) lines.push({ d: `M${PX + PW} ${cy}C${(PX + PW + RX) / 2} ${cy} ${(PX + PW + RX) / 2} ${by} ${RX} ${by}`, cls: b.none ? "is-none" : b.wait ? "is-wait" : "is-flow" });
+      boxes.push({ ...b, x: RX, y: by });
+    });
+    boxes.push({ pill: true, tag: g.tag, y: cy, sub: g.exports.length ? plural(g.exports.length, "resource") : "nothing kept" });
+    said.push(`${g.tag || "Without a tag"}: ${by.size ? plural(by.size, "host exports", "hosts export") : "no host exports yet"}, ${all.length ? `${plural(all.length, "host collects", "hosts collect")}${late.length ? `, ${late.length} of them waiting for the next run` : ""}` : "no host collects it"}.`);
+    y += h;
+  }
+  svg.setAttribute("viewBox", `0 0 ${W} ${y + 30}`);
+  svg.setAttribute("aria-label", "Exported resources per tag. " + said.join(" "));
+  svg.append(text(LX + BW / 2, 28, "exp-head", "Exports"), text(MX + MW / 2, 28, "exp-head", "Kept by the server"), text(RX + BW / 2, 28, "exp-head", "Collects"),
+    el("rect", { class: "exp-server", x: MX, y: HEAD - 6, width: MW, height: y - HEAD + 2, rx: 14 }));
+  for (const l of lines) svg.append(el("path", { class: "exp-line " + l.cls, d: l.d }));
+  // Something travelling along what flows, as long as it stays a few.
+  const flows = lines.filter((l) => l.cls === "is-flow");
+  if (flows.length <= 16) flows.forEach((l, i) => svg.append(el("circle", { class: "exp-dot", r: 5, style: { "offset-path": `path("${l.d}")`, "animation-delay": `${-(i * 0.7) % 3.2}s` } })));
+  for (const b of boxes) {
+    if (b.pill) {
+      const open = () => onTag(b.tag);
+      svg.append(el("rect", { class: "exp-pill", x: PX, y: b.y - 22, width: PW, height: 44, rx: 22, onclick: open }),
+        el("text", { x: PX + PW / 2, y: b.y + 5, class: "exp-tag", text: b.tag ? (b.tag.length > 18 ? b.tag.slice(0, 17) + "…" : b.tag) : "Without a tag", onclick: open }),
+        text(PX + PW / 2, b.y + 40, "exp-kept", b.sub));
+      continue;
+    }
+    const open = b.host ? () => openHost(b.host) : null;
+    if (b.stack) svg.append(el("rect", { class: "exp-box", x: b.x + 8, y: b.y - BOX / 2 - 8, width: BW, height: BOX, rx: 8 }), el("rect", { class: "exp-box", x: b.x + 4, y: b.y - BOX / 2 - 4, width: BW, height: BOX, rx: 8 }));
+    svg.append(el("rect", { class: "exp-box" + (b.none ? " is-none" : b.wait ? " is-wait" : "") + (open ? " is-link" : ""), x: b.x, y: b.y - BOX / 2, width: BW, height: BOX, rx: 8, onclick: open }),
+      el("text", { x: b.x + 14, y: b.sub ? b.y - 3 : b.y + 5, class: "exp-name" + (b.none ? " is-none" : ""), text: b.name, onclick: open }),
+      b.sub ? text(b.x + 14, b.y + 14, "exp-sub" + (b.wait ? " is-wait" : ""), b.sub) : null);
+  }
+  svg.append(text((LX + BW + PX) / 2, y + 16, "exp-when", "at the exporting host's run"), text((PX + PW + RX) / 2, y + 16, "exp-when", "at the collecting host's next run"));
+  return el("section", { class: "run exp-map-card" }, el("div", { class: "exp-scroll" }, svg),
+    el("div", { class: "exp-keys" },
+      el("span", {}, el("i", { class: "exp-key is-flow" }), "Taken in"),
+      el("span", {}, el("i", { class: "exp-key is-wait" }), "Waits for the host's next run"),
+      el("span", {}, el("i", { class: "exp-key is-none" }), "No host collects it")));
+}
+
 async function openExports() {
   openPanel("Exports", "What hosts offer each other. A host exports a resource, the hosts that collect it apply it. Here you see who exports what, who took it in, and what waits for a host's next run.");
   const body = $("drawer-body");
@@ -1396,7 +1472,13 @@ async function openExports() {
       ...(rows.length ? rows : [el("div", { class: "res" }, el("p", { class: "muted", text: tags ? "Nothing with that in its name." : "No host exports or collects anything yet. Give a resource export: in a manifest, and take it in on other hosts with collect:." }))]));
   }
   draw();
-  body.replaceChildren(el("div", { class: "inv-add" }, find), list,
+  // A tag in the picture opens its part of the list below.
+  const toTag = (tag) => {
+    if (find.value) { find.value = ""; draw(); }
+    const fold = [...list.querySelectorAll("details.inv-fold")].find((d) => d.dataset.id === (tag || "\u0000none"));
+    if (fold) { fold.open = true; fold.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  };
+  body.replaceChildren(sorted.length ? exportsMap(sorted, toTag) : null, el("div", { class: "inv-add" }, find), list,
     el("p", { class: "muted", text: "What a host exports is known from its run, and reaches the hosts that collect it at their next run after that. A host that leaves the inventory takes its exports with it. Only names are shown here, never what a resource holds." }));
 }
 $("nav-exports").addEventListener("click", () => openExports());

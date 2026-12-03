@@ -564,3 +564,38 @@ body.has-page .nav-item.is-current:not(.is-here) { background: none; color: inhe
 .exp-verdict { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; font-weight: 500; }
 .inv-fold > summary .exp-verdict { margin-left: auto; color: var(--ink-2); }
 @media (max-width: 700px) { .exp-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* The picture: a lane per tag. Colour says taken in, waiting or not
+   collected; which tag it is, the lane and its label say. */
+.exp-map-card { margin-bottom: 18px; padding: 8px 8px 0; }
+.exp-scroll { overflow-x: auto; }
+.exp-map { display: block; width: 100%; min-width: 720px; height: auto; }
+.exp-map text { font-family: inherit; fill: var(--ink); stroke: none; }
+.exp-head { font-size: 13px; font-weight: 600; fill: var(--ink-2) !important; text-anchor: middle; }
+.exp-server { fill: var(--rail); stroke: var(--rail-line); stroke-width: 1; }
+.exp-pill { fill: var(--accent-soft); stroke: none; cursor: pointer; }
+.exp-tag { font-size: 14px; font-weight: 700; text-anchor: middle; cursor: pointer; }
+.exp-kept { font-size: 12.5px; fill: var(--rail-ink) !important; text-anchor: middle; }
+.exp-box { fill: var(--surface); stroke: var(--line-2); stroke-width: 1.5; }
+.exp-box.is-link { cursor: pointer; }
+.exp-box.is-link:hover { stroke: var(--accent); }
+.exp-box.is-wait { stroke: var(--drift); stroke-width: 2.5; }
+.exp-box.is-none { fill: none; stroke: var(--stale); stroke-dasharray: 5 5; }
+.exp-name { font-size: 14px; font-weight: 600; }
+.exp-name.is-none { fill: var(--ink-2) !important; }
+.exp-sub { font-size: 12.5px; fill: var(--ink-2) !important; }
+.exp-sub.is-wait { fill: var(--drift-ink) !important; font-weight: 600; }
+.exp-when { font-size: 12.5px; fill: var(--ink-2) !important; text-anchor: middle; }
+.exp-line { fill: none; stroke-width: 3; stroke-linecap: round; }
+.exp-line.is-flow { stroke: var(--accent); stroke-dasharray: 10 8; animation: exp-run 1s linear infinite; }
+.exp-line.is-wait { stroke: var(--drift); stroke-dasharray: 2 8; }
+.exp-line.is-none { stroke: var(--stale); stroke-dasharray: 2 8; }
+.exp-dot { fill: var(--accent); offset-rotate: 0deg; animation: exp-go 3.2s linear infinite; }
+@keyframes exp-run { to { stroke-dashoffset: -18; } }
+@keyframes exp-go { 0% { offset-distance: 0%; opacity: 0; } 8%, 92% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .exp-dot { display: none; } }
+.exp-keys { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 10px 14px 14px; font-size: 13.5px; color: var(--ink-2); }
+.exp-keys span { display: inline-flex; gap: 8px; align-items: center; }
+.exp-key { width: 24px; height: 0; border-top: 3px dashed var(--accent); }
+.exp-key.is-wait { border-top: 3px dotted var(--drift); }
+.exp-key.is-none { border-top: 3px dotted var(--stale); }
