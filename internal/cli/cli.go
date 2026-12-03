@@ -71,6 +71,9 @@ Pull mode (optional; nodes fetch their own catalog instead of being pushed to):
   fleetreeve pull   -server <url> -token-file <f> [options]
                                         On a node: fetch its catalog, apply, report
   fleetreeve status -reports <dir> [-i <inv>]    Last report of every node (on the server)
+  fleetreeve exports [tag] -secret-file <f>      Exported resources: who exports what, who took it in,
+                                        and what waits for a host's next run (on the server;
+                                        from anywhere with -server <url>)
   fleetreeve setup [-yes] [-container] [-vault-deploy] [-console-inventory]
                                             Set up a fleetreeve server on this machine by answering a few
                                             questions (with sudo; -yes takes every default; -container
@@ -430,6 +433,8 @@ func Main(args []string) int {
 		code, err = install(ctx, o)
 	case "status":
 		code, err = status(ctx, o)
+	case "exports":
+		code, err = exportsCmd(ctx, o)
 	case "dashboard":
 		err = dashboardCmd(ctx, o)
 	case "user":
@@ -453,7 +458,7 @@ func Main(args []string) int {
 	case "version":
 		fmt.Println("fleetreeve", Version)
 	default:
-		err = fmt.Errorf("unknown command %q%s", cmd, core.Suggest(cmd, []string{"plan", "apply", "validate", "graph", "lookup", "rollback", "facts", "state", "run", "types", "serve", "token", "enroll", "unenroll", "rename-host", "install", "pull", "status", "dashboard", "user", "module", "identity", "setup", "upgrade", "vault", "secret", "version"}))
+		err = fmt.Errorf("unknown command %q%s", cmd, core.Suggest(cmd, []string{"plan", "apply", "validate", "graph", "lookup", "rollback", "facts", "state", "run", "types", "serve", "token", "enroll", "unenroll", "rename-host", "install", "pull", "status", "exports", "dashboard", "user", "module", "identity", "setup", "upgrade", "vault", "secret", "version"}))
 	}
 	if err != nil {
 		notef(slog.LevelError, "%v", err)
@@ -653,6 +658,7 @@ func converge(ctx context.Context, o *options, plan bool) (int, error) {
 		store := o.exportStore()
 		code, err := convergeOnce(ctx, o, plan, manifest, hosts, func(h *compile.Host, f map[string]any) (*core.Catalog, error) {
 			in := compile.Input{Manifest: manifest, Host: h, Inventory: inv, Facts: f, Extra: o.extra, Prune: !o.noPrune, NoExports: store == "", Secrets: secrets}
+			asOf := time.Now()
 			if store != "" {
 				exported, err := compile.LoadExports(store, func(name string) bool { _, ok := inv.Host(name); return ok })
 				if err != nil {
@@ -660,10 +666,12 @@ func converge(ctx context.Context, o *options, plan bool) (int, error) {
 				}
 				in.Exports = exported
 			}
-			cat, exports, err := compile.CompileExports(in)
+			cat, exports, collected, err := compile.CompileShared(in)
 			// A dry run tells nobody: what a host exports is what it applies.
 			if err == nil && store != "" && !plan {
-				err = compile.SaveExports(store, h.Name, exports)
+				if err = compile.SaveExports(store, h.Name, exports); err == nil {
+					err = compile.SaveCollected(store, h.Name, collected, asOf)
+				}
 			}
 			return cat, err
 		})

@@ -426,9 +426,12 @@ async function openHost(name, tab) {
 }
 // ---- everything applied on a host ----
 // Where a resource is declared: a module, a role, or another manifest.
+// A resource taken in from another host says so in where it comes from:
+// "roles/lb.yaml:22 (exported by web-01.example.net at roles/web.yaml:31)".
+const exportedBy = (origin) => ((origin || "").match(/ \(exported by (\S+) at /) || [])[1] || "";
 function sourceOf(origin) {
   if (!origin) return { name: "Left the manifest", kind: "" };
-  const path = origin.replace(/:\d+$/, "");
+  const path = origin.replace(/ \(exported by .*$/, "").replace(/:\d+$/, "");
   const mod = path.match(/(?:^|\/)modules\/([^/]+)\//);
   if (mod) return { name: mod[1], kind: "module" };
   return { name: path.split("/").pop().replace(/\.ya?ml$/, ""), kind: /(^|\/)roles\//.test(path) ? "role" : "manifest" };
@@ -486,7 +489,8 @@ function applied(rep) {
           el("span", { class: "applied-what" },
             appliedBy !== "type" && el("span", { class: "applied-type", text: x.type }),
             el("code", { text: x.title || x.r.id }),
-            appliedBy === "type" && el("span", { class: "applied-from", text: x.source.name })),
+            appliedBy === "type" && el("span", { class: "applied-from", text: x.source.name }),
+            exportedBy(x.r.origin) && el("span", { class: "applied-from", text: `exported by ${exportedBy(x.r.origin)}` })),
           el("span", { class: "applied-when", text: when(x) }))));
       group.open = !!(q || off);
       return group;
@@ -824,7 +828,7 @@ const ROLES = [["viewer", "Viewer: may look"], ["operator", "Operator: may also 
 // The sections of the menu open as a page of their own, beside the rail:
 // they are places to work in, and so is a host. A password to change
 // slides in over what one was looking at.
-const PAGES = { Run: "nav-run", Log: "nav-log", Accounts: "nav-accounts", Secrets: "nav-secrets", Inventory: "nav-inventory", Modules: "nav-modules" };
+const PAGES = { Run: "nav-run", Log: "nav-log", Accounts: "nav-accounts", Secrets: "nav-secrets", Inventory: "nav-inventory", Modules: "nav-modules", Exports: "nav-exports" };
 function showDrawer(page) {
   const d = $("drawer");
   d.classList.toggle("is-page", !!page);
@@ -1310,6 +1314,92 @@ async function openModules() {
     list,
     el("p", { class: "muted", text: "Values are shown as they are written in your project; a secret shows as the line that asks for it. A setting is changed where it is set: in the data files, or for a group or a host under Inventory. Modules are installed and updated on the server, with fleetreeve module." })].filter(Boolean));
 }
+// ---- exported resources ----
+// What hosts offer each other: per tag, who exports what, who took it
+// in, and who has yet to catch up.
+async function openExports() {
+  openPanel("Exports", "What hosts offer each other. A host exports a resource, the hosts that collect it apply it. Here you see who exports what, who took it in, and what waits for a host's next run.");
+  const body = $("drawer-body");
+  let res;
+  try { res = await call("GET", "api/exports"); } catch (e) {
+    body.replaceChildren(el("p", { class: "err", text: `The exported resources could not be read: ${e.message}` }));
+    return;
+  }
+  if (!res.enabled) {
+    body.replaceChildren(el("section", { class: "run" }, el("div", { class: "res" }, el("p", { class: "muted", text: "This server keeps no exported resources. Start it with a place for them: fleetreeve serve -exports <dir>." }))));
+    return;
+  }
+  // Per tag. A collect without a tag takes every exported resource of its
+  // types, so it shows with each tag that has one of those.
+  const groups = new Map();
+  const group = (tag) => groups.get(tag) || groups.set(tag, { tag, exports: [], collects: [] }).get(tag);
+  for (const e of res.exports) group(e.tag || "").exports.push(e);
+  for (const c of res.collects) {
+    if (c.tag) { group(c.tag).collects.push(c); continue; }
+    const fits = [...groups.values()].filter((g) => g.exports.some((e) => c.types.includes(e.type)));
+    (fits.length ? fits : [group("")]).forEach((g) => g.collects.push(c));
+  }
+  const sorted = [...groups.values()].sort((a, b) => !a.tag - !b.tag || a.tag.localeCompare(b.tag));
+  const hostLink = (name) => el("button", { class: "link", type: "button", text: name, onclick: () => openHost(name) });
+  const since = (t) => ago((Date.now() - Date.parse(t)) / 1000);
+  const canAct = !!(data && data.can_act);
+  const find = el("input", { type: "search", placeholder: "Find a tag, a host or a resource", "aria-label": "Find a tag, a host or a resource", spellcheck: "false", autocapitalize: "none", oninput: () => draw() });
+  const list = el("section", { class: "run" });
+  const opened = new Set(), full = new Set();
+  // What a tag needs someone to know, worst first.
+  function verdict(g) {
+    const behind = g.collects.filter((c) => c.behind);
+    if (!g.collects.length) return { state: "drift", text: "No host collects this" };
+    if (!g.exports.length) return { state: "drift", text: "Nothing is exported yet" };
+    if (behind.length) return { state: "changed", text: `${plural(new Set(behind.map((c) => c.host)).size, "host")} will catch up at ${behind.length === 1 ? "its" : "their"} next run` };
+    return { state: "ok", text: "Up to date" };
+  }
+  function draw() {
+    for (const d of list.querySelectorAll("details.inv-fold")) d.open ? opened.add(d.dataset.id) : opened.delete(d.dataset.id);
+    const q = find.value.trim().toLowerCase();
+    const hit = (s) => !q || String(s || "").toLowerCase().includes(q);
+    const rows = [];
+    for (const g of sorted) {
+      const whole = hit(g.tag);
+      const exports = g.exports.filter((e) => whole || hit(e.host) || hit(e.title) || hit(e.type));
+      const collects = g.collects.filter((c) => whole || hit(c.host) || c.took.some((t) => hit(t.host) || hit(t.title)));
+      if (!exports.length && !collects.length) continue;
+      const v = verdict(g), id = g.tag || "\u0000none";
+      const exporters = new Set(g.exports.map((e) => e.host)).size, collectors = new Set(g.collects.map((c) => c.host)).size;
+      const cap = full.has(id) || q ? exports.length : 8;
+      rows.push(el("details", { class: "res inv-fold", "data-id": id, open: opened.has(id) || (!!q && rows.length < 3) || (!q && sorted.length === 1) },
+        el("summary", {}, g.tag ? el("code", { text: g.tag }) : el("span", { text: "Without a tag" }),
+          el("small", { text: `${exporters ? plural(exporters, "host exports", "hosts export") : "No host exports"}, ${collectors ? plural(collectors, "collects", "collect") : "none collects"}` }),
+          el("span", { class: "exp-verdict" }, stateIcon(v.state), v.text)),
+        invField(`Collected by (${collectors})`, collects.length ? collects.map((c) => el("div", { class: "exp-row", title: `Declared in ${c.origin}` },
+          el("div", {}, hostLink(c.host)),
+          el("div", {},
+            el("span", { class: "exp-verdict" }, stateIcon(c.behind ? "changed" : "ok"), c.behind ? "What is exported changed since its last run. It catches up at its next run." : c.took.length ? `Up to date, ${plural(c.took.length, "resource")} taken in` : "Nothing to take in yet"),
+            el("small", { text: `Last run ${since(c.time)}. Takes every exported ${c.types.join(" and ")}${c.tag ? ` with this tag` : ", whatever its tag"}${c.where ? `, where ${c.where}` : ""}.` }),
+            c.behind && canAct ? el("button", { class: "button is-quiet", type: "button", text: "Apply now", onclick: async (ev) => {
+              ev.target.disabled = true;
+              try { await call("POST", "api/run", { hosts: [c.host], kind: "apply" }); ev.target.replaceWith(el("small", { text: "Asked. It usually starts within a minute." })); }
+              catch (e) { ev.target.disabled = false; alert(`That did not work: ${e.message}`); }
+            } }) : null)))
+          : el("span", { class: "muted", text: g.collects.length ? "None with that in its name." : "No host that has run collects this. Until one does, these resources are applied nowhere." })),
+        invField(`Exported by (${g.exports.length})`, exports.length ? [
+          exports.slice(0, cap).map((e) => el("div", { class: "exp-row", title: `Declared in ${e.origin}` },
+            el("div", {}, hostLink(e.host)),
+            el("div", {}, el("code", { text: `${e.type}[${e.title}]` }),
+              el("small", { text: e.taken_by.length ? `Taken in by ${e.taken_by.join(", ")}` : g.collects.length ? "Not taken in yet. The hosts that collect it do so at their next run." : "Not taken in by any host." })))),
+          exports.length > cap ? el("button", { class: "link", type: "button", text: `Show all ${exports.length}`, onclick: () => { full.add(id); opened.add(id); draw(); } }) : null,
+        ] : el("span", { class: "muted", text: g.exports.length ? "None with that in its name." : "No host that has run exports this. A host's exports are known from its first run after the manifest asks for them." }))));
+    }
+    const tags = sorted.length;
+    list.replaceChildren(el("div", { class: "run-head" }, el("strong", { text: q ? `${rows.length} of ${plural(tags, "tag")}` : plural(tags, "tag") }),
+      el("small", { class: "muted", text: `${plural(res.exports.length, "exported resource")}, ${plural(new Set(res.collects.map((c) => c.host)).size, "host collects", "hosts collect")}` })),
+      ...(rows.length ? rows : [el("div", { class: "res" }, el("p", { class: "muted", text: tags ? "Nothing with that in its name." : "No host exports or collects anything yet. Give a resource export: in a manifest, and take it in on other hosts with collect:." }))]));
+  }
+  draw();
+  body.replaceChildren(el("div", { class: "inv-add" }, find), list,
+    el("p", { class: "muted", text: "What a host exports is known from its run, and reaches the hosts that collect it at their next run after that. A host that leaves the inventory takes its exports with it. Only names are shown here, never what a resource holds." }));
+}
+$("nav-exports").addEventListener("click", () => openExports());
 $("nav-secrets").addEventListener("click", () => openSecrets());
 $("nav-modules").addEventListener("click", () => openModules());
 $("nav-inventory").addEventListener("click", () => openInventory());

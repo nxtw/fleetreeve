@@ -120,6 +120,47 @@ With hosts running every half hour, a new backend is in the load balancer
 within the hour. To have it sooner, run the exporter and then the
 collector by hand (or *Run now* in the console).
 
+## Seeing what is exported
+
+Exported resources happen between hosts, so no single host's report
+shows the whole of it. Two places do.
+
+**In the console**, the page *Exports* lists every tag with the hosts
+that collect it and the hosts that export for it:
+
+- per collecting host: whether it is up to date, how many resources it
+  took in, when it last ran, and what its `collect` asks for;
+- per exported resource: the host it comes from and the hosts that took
+  it in, or that no host has yet;
+- per tag, what needs your eye: *No host collects this* (it is applied
+  nowhere), *Nothing is exported yet*, or how many hosts will catch up
+  at their next run. For such a host, *Apply now* does it at once.
+
+On a host's own page, under *Resources*, a resource that was taken in
+from another host says which host exported it.
+
+**On the command line:**
+
+```
+$ fleetreeve exports -secret-file /etc/fleetreeve/server.secret
+backends
+  exported by
+    web1.example.com  line[backend web1.example.com]  taken in by lb1.example.com
+    web2.example.com  line[backend web2.example.com]  not taken in yet
+  collected by
+    lb1.example.com  1 taken in, changes arrive at its next run (last run 19 min ago)  line, site.yaml:11
+```
+
+`fleetreeve exports backends` shows one tag. On the server's machine it
+reads the server's directory; from anywhere else, give
+`-server <url> -secret-file <file>` (or a read token in
+`$FLEETREEVE_API_TOKEN`), as for `fleetreeve status`. The same is in the
+API as `GET /v1/exports`.
+
+Both show names and where things are declared, never what a resource
+holds. What a host collected is known from its first run on 0.8.0 or
+later; until then its `collect` is not listed.
+
 ## When a host goes away
 
 A host that is taken out of the inventory **takes its exports with it at

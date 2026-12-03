@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nxtw/fleetreeve/internal/pull"
 )
@@ -310,5 +311,40 @@ func TestScriptParses(t *testing.T) {
 	}
 	if out, err := exec.Command(node, "--check", "static/app.js").CombinedOutput(); err != nil {
 		t.Errorf("static/app.js: %s", out)
+	}
+}
+
+// The demo's exported resources are what the page expects: every taken
+// resource is one that is exported, and every taker is a collecting host.
+func TestDemoExports(t *testing.T) {
+	b, err := demoSource{start: time.Now()}.Get(context.Background(), "/v1/exports")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res pull.ExportsResponse
+	if err := json.Unmarshal(b, &res); err != nil {
+		t.Fatal(err)
+	}
+	if !res.Enabled || len(res.Exports) == 0 || len(res.Collects) == 0 {
+		t.Fatalf("demo exports: %d exported, %d collects", len(res.Exports), len(res.Collects))
+	}
+	exported, collectors := map[string]bool{}, map[string]bool{}
+	for _, e := range res.Exports {
+		exported[e.Host+" "+e.Type+" "+e.Title] = true
+	}
+	for _, c := range res.Collects {
+		collectors[c.Host] = true
+		for _, k := range c.Took {
+			if !exported[k.Host+" "+k.Type+" "+k.Title] {
+				t.Errorf("%s took %s[%s] of %s, which nobody exports", c.Host, k.Type, k.Title, k.Host)
+			}
+		}
+	}
+	for _, e := range res.Exports {
+		for _, h := range e.TakenBy {
+			if !collectors[h] {
+				t.Errorf("%s[%s] is taken in by %s, which collects nothing", e.Type, e.Title, h)
+			}
+		}
 	}
 }

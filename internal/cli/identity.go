@@ -41,7 +41,7 @@ var validUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
 // runAsCommands are the commands that connect to hosts or use the
 // server's secret, and so run as the identity when one is configured.
 var runAsCommands = map[string]bool{"plan": true, "apply": true, "enroll": true, "state": true, "facts": true,
-	"run": true, "rollback": true, "lookup": true, "status": true, "token": true, "vault": true}
+	"run": true, "rollback": true, "lookup": true, "status": true, "exports": true, "token": true, "vault": true}
 
 func currentUser() string {
 	if u, err := osuser.Current(); err == nil {
@@ -111,7 +111,7 @@ func switchUser(ctx context.Context, cmd string, o *options, args []string) (int
 		return fail("run-as: %q is not a user name", o.runAs)
 	}
 	// Runs on this machine itself (no inventory) are root's, not the identity's.
-	overSSH := cmd == "enroll" || cmd == "status" || cmd == "token" || o.inventory != ""
+	overSSH := cmd == "enroll" || cmd == "status" || cmd == "exports" || cmd == "token" || o.inventory != ""
 	if cmd == "vault" { // only the parts that use the server's secret
 		overSSH = len(o.args) > 0 && (o.args[0] == "certs" || o.args[0] == "revoke")
 	}
