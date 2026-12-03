@@ -596,6 +596,8 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 	}
 	// What this host exports, for the others to collect from now on.
 	if s.Exports != "" {
+		was, _ := compile.LoadExports(s.Exports, func(name string) bool { return name == h.Name })
+		defer s.nudgeCollectors(inv, h.Name, was, exports)
 		if err := compile.SaveExports(s.Exports, h.Name, exports); err != nil {
 			s.Log.Error("catalog: keeping exported resources failed", "host", h.Name, "error", err.Error())
 			apiError(w, "keeping exported resources failed", http.StatusInternalServerError)

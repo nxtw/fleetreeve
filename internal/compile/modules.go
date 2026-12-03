@@ -39,10 +39,85 @@ type Module struct {
 	Description string `yaml:"description"`
 	// Vars are the module's defaults: variables its roles and types can
 	// rely on, overridden by anything the project sets.
-	Vars  map[string]any `yaml:"vars"`
-	Dir   string         `yaml:"-"`
-	Types map[string]*ModuleType
-	Roles []string
+	Vars map[string]any `yaml:"vars"`
+	// Connections are what the module can offer to other modules: see
+	// Connection.
+	Connections map[string]Connection `yaml:"connections"`
+	Dir         string                `yaml:"-"`
+	Types       map[string]*ModuleType
+	Roles       []string
+}
+
+// Connection is something a module's hosts offer to the hosts of another
+// module: a host with node_exporter offers itself as a target to the
+// hosts with Prometheus. It exists as soon as both modules are in use,
+// with nothing to set: resources of the module that say `connect: <name>`
+// are exported, and the other module takes them in with a `collect` that
+// says `connected: true`. A project turns one off with the variable
+// connections_off (see ConnectionsOff).
+type Connection struct {
+	To          string `yaml:"to" json:"to"`
+	Description string `yaml:"description" json:"description"`
+}
+
+// ConnectionID names a connection across modules.
+func ConnectionID(module, name string) string { return module + "/" + name }
+
+var connectionName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// ConnectionsOffVar is the variable that lists connections not to make:
+// for every host in the inventory's own variables, for a group or a host
+// in theirs. What the levels say adds up.
+const ConnectionsOffVar = "connections_off"
+
+func offList(v any) []string {
+	var out []string
+	switch x := v.(type) {
+	case string:
+		if x != "" {
+			out = append(out, x)
+		}
+	case []any:
+		for _, e := range x {
+			out = append(out, fmt.Sprint(e))
+		}
+	case []string:
+		out = append(out, x...)
+	}
+	return out
+}
+
+// ConnectionsOff lists the connections the inventory turns off for a
+// host, at any level.
+func (inv *Inventory) ConnectionsOff(h *Host) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, layer := range inv.VarLayers(h) {
+		for _, id := range offList(layer.Vars[ConnectionsOffVar]) {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// moduleOf says which module a manifest is part of, nil for the
+// project's own.
+func (s *moduleSet) moduleOf(path string) *Module {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil
+	}
+	for _, m := range s.mods {
+		dir, err := filepath.Abs(m.Dir)
+		if err == nil && strings.HasPrefix(abs, dir+string(filepath.Separator)) {
+			return m
+		}
+	}
+	return nil
 }
 
 // ModuleType is a resource type defined by a module.
@@ -124,6 +199,17 @@ func LoadModule(dir string) (*Module, error) {
 	}
 	if !ValidModuleName(m.Name) {
 		return nil, fmt.Errorf("%s/module.yaml: name %q must have the form namespace.name, in lower case", dir, m.Name)
+	}
+	for name, c := range m.Connections {
+		if !connectionName.MatchString(name) {
+			return nil, fmt.Errorf("%s/module.yaml: connections: %q is not a name (lower case letters, digits and _)", dir, name)
+		}
+		if !ValidModuleName(c.To) {
+			return nil, fmt.Errorf("%s/module.yaml: connections: %s: to: %q is not the name of a module", dir, name, c.To)
+		}
+		if strings.TrimSpace(c.Description) == "" {
+			return nil, fmt.Errorf("%s/module.yaml: connections: %s needs a description: one line that says what it does, for the people who see it in the console", dir, name)
+		}
 	}
 	if base := filepath.Base(dir); base != m.Name {
 		return nil, fmt.Errorf("%s: the directory must be called %s, like the module in it", dir, m.Name)

@@ -82,6 +82,10 @@ func exportsCmd(ctx context.Context, o *options) (int, error) {
 	return 0, nil
 }
 
+// connKey marks a group that is a connection between modules, not a tag;
+// it sorts them first.
+const connKey = "\x01"
+
 // sharedGroup is a tag, with what is exported under it and the collects
 // that ask for it.
 type sharedGroup struct {
@@ -102,10 +106,29 @@ func groupShared(s *compile.Shared) []*sharedGroup {
 		return by[tag]
 	}
 	for _, e := range s.Exports {
-		g := group(e.Tag)
+		key := e.Tag
+		if e.Connection != "" {
+			key = connKey + e.Connection + " (to " + e.To + ")"
+		}
+		g := group(key)
 		g.exports = append(g.exports, e)
 	}
 	for _, c := range s.Collects {
+		// What is connected to a module: with every connection to it.
+		if c.Module != "" {
+			placed := false
+			for _, g := range by {
+				if len(g.exports) > 0 && g.exports[0].To == c.Module {
+					g.collects = append(g.collects, c)
+					placed = true
+				}
+			}
+			if !placed {
+				g := group(connKey + "what is connected to " + c.Module)
+				g.collects = append(g.collects, c)
+			}
+			continue
+		}
 		if c.Tag != "" {
 			g := group(c.Tag)
 			g.collects = append(g.collects, c)
@@ -114,7 +137,7 @@ func groupShared(s *compile.Shared) []*sharedGroup {
 		placed := false
 		for _, g := range by {
 			for _, e := range g.exports {
-				if has(c.Types, e.Type) {
+				if e.To == "" && has(c.Types, e.Type) {
 					g.collects = append(g.collects, c)
 					placed = true
 					break
@@ -158,14 +181,14 @@ func printShared(ui *ui, s *compile.Shared, only string, now time.Time) {
 	}
 	shown := 0
 	for _, g := range groups {
-		if only != "" && g.tag != only {
+		if only != "" && strings.TrimPrefix(g.tag, connKey) != only && !strings.HasPrefix(strings.TrimPrefix(g.tag, connKey), only+" ") {
 			continue
 		}
 		if shown > 0 {
 			fmt.Println()
 		}
 		shown++
-		name := g.tag
+		name := strings.TrimPrefix(g.tag, connKey)
 		if name == "" {
 			name = "(without a tag)"
 		}

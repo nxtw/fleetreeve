@@ -525,6 +525,21 @@ func (c *compiler) decl(m *Manifest, d *Decl, data map[string]any) error {
 		if err != nil {
 			return fail("export: %v", err)
 		}
+		// `connect:` is an export too, to the hosts of one other module,
+		// and the project can turn it off.
+		to, conn, off, err := c.connect(m, d, scope)
+		if err != nil {
+			return fail("connect: %v", err)
+		}
+		if conn != "" {
+			if exported {
+				return fail("a resource is given export or connect, not both")
+			}
+			if off {
+				continue
+			}
+			exported = true
+		}
 		if _, set := d.Meta["with_facts"]; set && !exported {
 			return fail("with_facts is for exported resources; any other resource sees the facts anyway")
 		}
@@ -562,7 +577,7 @@ func (c *compiler) decl(m *Manifest, d *Decl, data map[string]any) error {
 				return fail("title: %v", noFactsHint(err, exported, scope, full))
 			}
 			if exported {
-				if err := c.export(m, d, tag, title, attrs.(map[string]any), rels, scope, origin); err != nil {
+				if err := c.export(m, d, tag, to, conn, title, attrs.(map[string]any), rels, scope, origin); err != nil {
 					return fmt.Errorf("%v", noFactsHint(err, exported, scope, full))
 				}
 				continue

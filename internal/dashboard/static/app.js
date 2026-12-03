@@ -828,7 +828,7 @@ const ROLES = [["viewer", "Viewer: may look"], ["operator", "Operator: may also 
 // The sections of the menu open as a page of their own, beside the rail:
 // they are places to work in, and so is a host. A password to change
 // slides in over what one was looking at.
-const PAGES = { Run: "nav-run", Log: "nav-log", Accounts: "nav-accounts", Secrets: "nav-secrets", Inventory: "nav-inventory", Modules: "nav-modules", Exports: "nav-exports" };
+const PAGES = { Run: "nav-run", Log: "nav-log", Accounts: "nav-accounts", Secrets: "nav-secrets", Inventory: "nav-inventory", Modules: "nav-modules", Connections: "nav-exports" };
 function showDrawer(page) {
   const d = $("drawer");
   d.classList.toggle("is-page", !!page);
@@ -1342,10 +1342,10 @@ function exportsMap(groups, onTag) {
     const cs = new Map();
     for (const c of g.collects) { const o = cs.get(c.host) || { host: c.host, took: 0, behind: false }; o.took += c.took.length; o.behind = o.behind || c.behind; cs.set(c.host, o); }
     const all = [...cs.values()], late = all.filter((c) => c.behind), fine = all.filter((c) => !c.behind);
-    const one = (c) => ({ host: c.host, name: short(c.host), sub: c.behind ? "waits for its next run" : c.took ? `${c.took} taken in` : "nothing to take in yet", wait: c.behind });
+    const one = (c) => ({ host: c.host, name: short(c.host), sub: c.behind ? "catching up" : c.took ? `${c.took} taken in` : "nothing to take in yet", wait: c.behind });
     let right = all.length <= 4 ? all.map(one) : [
       ...(fine.length ? [{ name: plural(fine.length, "host"), sub: "up to date", stack: true }] : []),
-      ...(late.length > 3 ? [{ name: plural(late.length, "host"), sub: "wait for their next run", stack: true, wait: true }] : late.map(one))];
+      ...(late.length > 3 ? [{ name: plural(late.length, "host"), sub: "catching up", stack: true, wait: true }] : late.map(one))];
     if (!right.length) right = [{ name: "No host", sub: "applied nowhere", none: true }];
     const h = Math.max(left.length, right.length) * ROW + 40, cy = y + h / 2 - 8;
     const at = (i, n) => cy + (i - (n - 1) / 2) * ROW;
@@ -1359,13 +1359,13 @@ function exportsMap(groups, onTag) {
       if (g.exports.length) lines.push({ d: `M${PX + PW} ${cy}C${(PX + PW + RX) / 2} ${cy} ${(PX + PW + RX) / 2} ${by} ${RX} ${by}`, cls: b.none ? "is-none" : b.wait ? "is-wait" : "is-flow" });
       boxes.push({ ...b, x: RX, y: by });
     });
-    boxes.push({ pill: true, tag: g.tag, y: cy, sub: g.exports.length ? plural(g.exports.length, "resource") : "nothing kept" });
+    boxes.push({ pill: true, tag: g.tag, id: g.id, y: cy, sub: g.sub || (g.exports.length ? plural(g.exports.length, "resource") : "nothing kept") });
     said.push(`${g.tag || "Without a tag"}: ${by.size ? plural(by.size, "host exports", "hosts export") : "no host exports yet"}, ${all.length ? `${plural(all.length, "host collects", "hosts collect")}${late.length ? `, ${late.length} of them waiting for the next run` : ""}` : "no host collects it"}.`);
     y += h;
   }
   svg.setAttribute("viewBox", `0 0 ${W} ${y + 30}`);
-  svg.setAttribute("aria-label", "Exported resources per tag. " + said.join(" "));
-  svg.append(text(LX + BW / 2, 28, "exp-head", "Exports"), text(MX + MW / 2, 28, "exp-head", "Kept by the server"), text(RX + BW / 2, 28, "exp-head", "Collects"),
+  svg.setAttribute("aria-label", "What hosts offer each other. " + said.join(" "));
+  svg.append(text(LX + BW / 2, 28, "exp-head", "Offers"), text(MX + MW / 2, 28, "exp-head", "Through the server"), text(RX + BW / 2, 28, "exp-head", "Takes it in"),
     el("rect", { class: "exp-server", x: MX, y: HEAD - 6, width: MW, height: y - HEAD + 2, rx: 14 }));
   for (const l of lines) svg.append(el("path", { class: "exp-line " + l.cls, d: l.d }));
   // Something travelling along what flows, as long as it stays a few.
@@ -1373,7 +1373,7 @@ function exportsMap(groups, onTag) {
   if (flows.length <= 16) flows.forEach((l, i) => svg.append(el("circle", { class: "exp-dot", r: 5, style: { "offset-path": `path("${l.d}")`, "animation-delay": `${-(i * 0.7) % 3.2}s` } })));
   for (const b of boxes) {
     if (b.pill) {
-      const open = () => onTag(b.tag);
+      const open = () => onTag(b.id);
       svg.append(el("rect", { class: "exp-pill", x: PX, y: b.y - 22, width: PW, height: 44, rx: 22, onclick: open }),
         el("text", { x: PX + PW / 2, y: b.y + 5, class: "exp-tag", text: b.tag ? (b.tag.length > 18 ? b.tag.slice(0, 17) + "…" : b.tag) : "Without a tag", onclick: open }),
         text(PX + PW / 2, b.y + 40, "exp-kept", b.sub));
@@ -1385,32 +1385,43 @@ function exportsMap(groups, onTag) {
       el("text", { x: b.x + 14, y: b.sub ? b.y - 3 : b.y + 5, class: "exp-name" + (b.none ? " is-none" : ""), text: b.name, onclick: open }),
       b.sub ? text(b.x + 14, b.y + 14, "exp-sub" + (b.wait ? " is-wait" : ""), b.sub) : null);
   }
-  svg.append(text((LX + BW + PX) / 2, y + 16, "exp-when", "at the exporting host's run"), text((PX + PW + RX) / 2, y + 16, "exp-when", "at the collecting host's next run"));
+  svg.append(text((LX + BW + PX) / 2, y + 16, "exp-when", "at the offering host's run"), text((PX + PW + RX) / 2, y + 16, "exp-when", "within a minute or two"));
   return el("section", { class: "run exp-map-card" }, el("div", { class: "exp-scroll" }, svg),
     el("div", { class: "exp-keys" },
       el("span", {}, el("i", { class: "exp-key is-flow" }), "Taken in"),
-      el("span", {}, el("i", { class: "exp-key is-wait" }), "Waits for the host's next run"),
-      el("span", {}, el("i", { class: "exp-key is-none" }), "No host collects it")));
+      el("span", {}, el("i", { class: "exp-key is-wait" }), "On its way to that host"),
+      el("span", {}, el("i", { class: "exp-key is-none" }), "No host takes it in")));
 }
 
-async function openExports() {
-  openPanel("Exports", "What hosts offer each other. A host exports a resource, the hosts that collect it apply it. Here you see who exports what, who took it in, and what waits for a host's next run.");
+// The page: what the modules on the hosts do for each other, and what
+// the project's own manifests export besides. A connection between two
+// modules is there as soon as both are in use; an admin can turn one off
+// here, for every host or for one.
+const modShort = (m) => m.split(".").pop();
+async function openExports(note) {
+  openPanel("Connections", "What the modules on your hosts do for each other. A connection is there as soon as both modules are in use. You can turn one off, for all hosts or for some.");
   const body = $("drawer-body");
-  let res;
+  let res, inv = null;
   try { res = await call("GET", "api/exports"); } catch (e) {
-    body.replaceChildren(el("p", { class: "err", text: `The exported resources could not be read: ${e.message}` }));
+    body.replaceChildren(el("p", { class: "err", text: `The connections could not be read: ${e.message}` }));
     return;
   }
   if (!res.enabled) {
-    body.replaceChildren(el("section", { class: "run" }, el("div", { class: "res" }, el("p", { class: "muted", text: "This server keeps no exported resources. Start it with a place for them: fleetreeve serve -exports <dir>." }))));
+    body.replaceChildren(el("section", { class: "run" }, el("div", { class: "res" }, el("p", { class: "muted", text: "This server keeps nothing that hosts offer each other. Start it with a place for that: fleetreeve serve -exports <dir>." }))));
     return;
   }
-  // Per tag. A collect without a tag takes every exported resource of its
-  // types, so it shows with each tag that has one of those.
+  // Changing one is changing the inventory, for those who may.
+  try { const me = await (await fetch("api/me")).json(); if (me.can_inventory) inv = await call("GET", "api/inventory"); } catch (e) { inv = null; }
+  const canEdit = !!(inv && inv.writable), canAct = !!(data && data.can_act);
+  const conns = res.connections || [];
+  const own = { exports: res.exports.filter((e) => !e.connection), collects: res.collects.filter((c) => !c.module) };
+  // The project's own exports, per tag. A collect without a tag takes
+  // every exported resource of its types, so it shows with each tag that
+  // has one of those.
   const groups = new Map();
   const group = (tag) => groups.get(tag) || groups.set(tag, { tag, exports: [], collects: [] }).get(tag);
-  for (const e of res.exports) group(e.tag || "").exports.push(e);
-  for (const c of res.collects) {
+  for (const e of own.exports) group(e.tag || "").exports.push(e);
+  for (const c of own.collects) {
     if (c.tag) { group(c.tag).collects.push(c); continue; }
     const fits = [...groups.values()].filter((g) => g.exports.some((e) => c.types.includes(e.type)));
     (fits.length ? fits : [group("")]).forEach((g) => g.collects.push(c));
@@ -1418,22 +1429,116 @@ async function openExports() {
   const sorted = [...groups.values()].sort((a, b) => !a.tag - !b.tag || a.tag.localeCompare(b.tag));
   const hostLink = (name) => el("button", { class: "link", type: "button", text: name, onclick: () => openHost(name) });
   const since = (t) => ago((Date.now() - Date.parse(t)) / 1000);
-  const canAct = !!(data && data.can_act);
-  const find = el("input", { type: "search", placeholder: "Find a tag, a host or a resource", "aria-label": "Find a tag, a host or a resource", spellcheck: "false", autocapitalize: "none", oninput: () => draw() });
-  const list = el("section", { class: "run" });
+  const some = (list, n = 4) => list.length > n ? `${list.slice(0, n).join(", ")} and ${list.length - n} more` : list.join(", ");
+  const applyNow = (host) => el("button", { class: "button is-quiet", type: "button", text: "Apply now", onclick: async (ev) => {
+    ev.target.disabled = true;
+    try { await call("POST", "api/run", { hosts: [host], kind: "apply" }); ev.target.replaceWith(el("small", { text: "Asked. It usually starts within a minute." })); }
+    catch (e) { ev.target.disabled = false; alert(`That did not work: ${e.message}`); }
+  } });
+  const find = el("input", { type: "search", placeholder: "Find a connection, a module, a host or a tag", "aria-label": "Find a connection, a module, a host or a tag", spellcheck: "false", autocapitalize: "none", oninput: () => draw() });
+  const list = el("section", { class: "run" }), custom = el("section", { class: "run" });
   const opened = new Set(), full = new Set();
-  // What a tag needs someone to know, worst first.
+
+  // ---- connections between modules ----
+  function connVerdict(c) {
+    const late = c.collectors.filter((k) => k.behind);
+    if (c.off) return { state: "stale", text: "Off" };
+    if (!c.to_installed) return { state: "stale", text: `${modShort(c.to)} is not installed` };
+    if (!c.exporters.length) return { state: "stale", text: `No host with ${modShort(c.from)} has run yet` };
+    if (!c.collectors.length) return { state: "stale", text: `No host has ${modShort(c.to)} yet` };
+    if (late.length) return { state: "changed", text: `${plural(late.length, "host")} catching up` };
+    return { state: "ok", text: "Working" };
+  }
+  // Turning a connection off or on is one variable in the inventory:
+  // connections_off, in its own variables for every host, in a host's
+  // for that host.
+  const offList = (vars) => { const v = (vars || {}).connections_off; return Array.isArray(v) ? v.map(String) : v ? [String(v)] : []; };
+  const withOff = (vars, id, off) => {
+    const next = { ...(vars || {}) }, cur = offList(vars).filter((x) => x !== id);
+    if (off) cur.push(id);
+    if (cur.length) next.connections_off = cur.sort(); else delete next.connections_off;
+    return next;
+  };
+  async function save(changes, hosts, said) {
+    try {
+      await call("POST", "api/inventory", { version: inv.version, changes });
+    } catch (e) { alert(`That did not work: ${e.message}`); return; }
+    // The hosts it is about run now, so that it does not wait for their
+    // next turn; the server then asks the hosts on the other side.
+    let asked = "";
+    if (canAct && hosts.length) {
+      try { await call("POST", "api/run", { hosts, kind: "apply" }); asked = ` ${hosts.length === 1 ? "That host was" : `Those ${hosts.length} hosts were`} asked to run now; the other side follows by itself.`; }
+      catch (e) { asked = " It takes effect at the hosts' next run."; }
+    } else asked = " It takes effect at the hosts' next run.";
+    openExports(said + asked);
+  }
+  function confirmRow(fold, text, label, danger, go) {
+    fold.querySelector(".confirm")?.remove();
+    const row = el("div", { class: "confirm" }, el("p", { text }),
+      el("button", { class: "button" + (danger ? " is-danger" : ""), type: "button", text: label, onclick: (ev) => { ev.target.disabled = true; go(); } }),
+      el("button", { class: "link", type: "button", text: "Leave as it is", onclick: () => row.remove() }));
+    fold.append(row);
+    row.querySelector("button").focus();
+  }
+  const withModule = (c) => inv ? Object.entries(inv.host_modules || {}).filter(([, ms]) => ms.some((m) => m.module === c.from)).map(([h]) => h) : [];
+  function connRow(c, q) {
+    const v = connVerdict(c), id = "conn:" + c.id;
+    const offBy = new Map(c.off_for.map((o) => [o.host, o.by]));
+    const hosts = [...new Set([...c.exporters, ...c.off_for.map((o) => o.host)])].sort();
+    const cap = full.has(id) || q ? hosts.length : 8;
+    const fold = el("details", { class: "res inv-fold", "data-id": id, open: opened.has(id) });
+    const inFile = (h) => inv && inv.hosts.some((x) => x.name === h);
+    const hostSwitch = (h) => {
+      const by = offBy.get(h);
+      if (!canEdit || c.off) return null;
+      if (by && by !== "host") return el("small", { text: by === "inventory" ? "" : `Off for the group ${by}, in the inventory` });
+      if (!inFile(h)) return el("small", { text: "Enrolled by itself: it cannot be left out here" });
+      const hv = inv.hosts.find((x) => x.name === h);
+      return el("button", { class: "link", type: "button", text: by ? "Include again" : "Leave out", onclick: () => confirmRow(fold,
+        by ? `Include ${h} again? This starts again for that host: "${c.description}".` : `Leave ${h} out? This stops for that host: "${c.description}". What ${modShort(c.to)} got from it is removed there.`,
+        by ? "Include again" : "Leave out", !by,
+        () => save([{ kind: "host", name: h, vars: withOff(hv.vars, c.id, !by) }], [h], by ? `${h} is included again.` : `${h} is left out.`)) });
+    };
+    fold.append(
+      el("summary", {}, el("span", { class: "conn-says", text: c.description }),
+        el("small", { text: `${modShort(c.from)} to ${modShort(c.to)}` }),
+        el("span", { class: "exp-verdict" }, stateIcon(v.state), v.text)),
+      invField(`Hosts with ${modShort(c.to)}`, c.collectors.length ? c.collectors.map((k) => el("div", { class: "exp-row" },
+        el("div", {}, hostLink(k.host)),
+        el("div", {},
+          el("span", { class: "exp-verdict" }, stateIcon(k.behind ? "changed" : "ok"), k.behind ? "Catching up at its next run" : k.took ? `Has it from ${plural(k.took, "host")}` : "Nothing to take in yet"),
+          el("small", { text: `Last run ${since(k.time)}.` }),
+          k.behind && canAct ? applyNow(k.host) : null)))
+        : el("span", { class: "muted", text: c.to_installed ? `No host with ${modShort(c.to)} has run yet. Give the module to a host or a group under Inventory.` : `The module ${c.to} is not installed, so nothing takes this in.` })),
+      invField(`Hosts with ${modShort(c.from)} (${hosts.length})`, hosts.length ? [
+        hosts.slice(0, cap).map((h) => el("div", { class: "exp-row" },
+          el("div", {}, hostLink(h)),
+          el("div", {}, el("span", { class: "exp-verdict" }, stateIcon(offBy.has(h) || c.off ? "stale" : "ok"), c.off ? "Off for all hosts" : offBy.has(h) ? "Left out" : "Offered"), hostSwitch(h)))),
+        hosts.length > cap ? el("button", { class: "link", type: "button", text: `Show all ${hosts.length}`, onclick: () => { full.add(id); opened.add(id); draw(); } }) : null,
+      ] : el("span", { class: "muted", text: `No host with ${modShort(c.from)} has run yet.` })),
+      canEdit ? el("div", { class: "actions" }, el("button", { class: "button is-quiet", type: "button", text: c.off ? "Turn on" : "Turn off for all hosts", onclick: () => confirmRow(fold,
+        c.off ? `Turn this on again? This starts for every host with ${modShort(c.from)}: "${c.description}".` : `Turn this off for all hosts? This stops: "${c.description}". What ${modShort(c.to)} got through it is removed there.`,
+        c.off ? "Turn on" : "Turn off", !c.off,
+        () => save([{ kind: "vars", vars: withOff(inv.vars, c.id, !c.off) }], c.off ? withModule(c) : c.exporters, c.off ? "Turned on." : "Turned off.")) }))
+        : inv && !inv.writable ? el("p", { class: "muted", text: `It cannot be changed here: ${inv.reason || "the server may not write the inventory"}.` }) : null);
+    return fold;
+  }
   function verdict(g) {
     const behind = g.collects.filter((c) => c.behind);
     if (!g.collects.length) return { state: "drift", text: "No host collects this" };
     if (!g.exports.length) return { state: "drift", text: "Nothing is exported yet" };
-    if (behind.length) return { state: "changed", text: `${plural(new Set(behind.map((c) => c.host)).size, "host")} will catch up at ${behind.length === 1 ? "its" : "their"} next run` };
+    if (behind.length) return { state: "changed", text: `${plural(new Set(behind.map((c) => c.host)).size, "host")} catching up` };
     return { state: "ok", text: "Up to date" };
   }
   function draw() {
-    for (const d of list.querySelectorAll("details.inv-fold")) d.open ? opened.add(d.dataset.id) : opened.delete(d.dataset.id);
+    for (const d of body.querySelectorAll("details.inv-fold")) d.open ? opened.add(d.dataset.id) : opened.delete(d.dataset.id);
     const q = find.value.trim().toLowerCase();
     const hit = (s) => !q || String(s || "").toLowerCase().includes(q);
+    const shown = conns.filter((c) => hit(c.description) || hit(c.from) || hit(c.to) || c.exporters.some(hit) || c.collectors.some((k) => hit(k.host)));
+    list.replaceChildren(el("div", { class: "run-head" }, el("strong", { text: q ? `${shown.length} of ${plural(conns.length, "connection")}` : plural(conns.length, "connection") }),
+      el("small", { class: "muted", text: "between the modules installed in this project" })),
+      ...(shown.length ? shown.map((c) => connRow(c, q)) : [el("div", { class: "res" }, el("p", { class: "muted", text: conns.length ? "Nothing with that in its name." : "None of the installed modules has something to offer another one." }))]));
+    // What the project's own manifests export, per tag.
     const rows = [];
     for (const g of sorted) {
       const whole = hit(g.tag);
@@ -1443,43 +1548,47 @@ async function openExports() {
       const v = verdict(g), id = g.tag || "\u0000none";
       const exporters = new Set(g.exports.map((e) => e.host)).size, collectors = new Set(g.collects.map((c) => c.host)).size;
       const cap = full.has(id) || q ? exports.length : 8;
-      rows.push(el("details", { class: "res inv-fold", "data-id": id, open: opened.has(id) || (!!q && rows.length < 3) || (!q && sorted.length === 1) },
+      rows.push(el("details", { class: "res inv-fold", "data-id": id, open: opened.has(id) },
         el("summary", {}, g.tag ? el("code", { text: g.tag }) : el("span", { text: "Without a tag" }),
           el("small", { text: `${exporters ? plural(exporters, "host exports", "hosts export") : "No host exports"}, ${collectors ? plural(collectors, "collects", "collect") : "none collects"}` }),
           el("span", { class: "exp-verdict" }, stateIcon(v.state), v.text)),
-        invField(`Collected by (${collectors})`, collects.length ? collects.map((c) => el("div", { class: "exp-row", title: `Declared in ${c.origin}` },
+        invField(`Collected by (${collectors})`, collects.length ? collects.map((c) => el("div", { class: "exp-row", title: `Written in ${c.origin}` },
           el("div", {}, hostLink(c.host)),
           el("div", {},
-            el("span", { class: "exp-verdict" }, stateIcon(c.behind ? "changed" : "ok"), c.behind ? "What is exported changed since its last run. It catches up at its next run." : c.took.length ? `Up to date, ${plural(c.took.length, "resource")} taken in` : "Nothing to take in yet"),
-            el("small", { text: `Last run ${since(c.time)}. Takes every exported ${c.types.join(" and ")}${c.tag ? ` with this tag` : ", whatever its tag"}${c.where ? `, where ${c.where}` : ""}.` }),
-            c.behind && canAct ? el("button", { class: "button is-quiet", type: "button", text: "Apply now", onclick: async (ev) => {
-              ev.target.disabled = true;
-              try { await call("POST", "api/run", { hosts: [c.host], kind: "apply" }); ev.target.replaceWith(el("small", { text: "Asked. It usually starts within a minute." })); }
-              catch (e) { ev.target.disabled = false; alert(`That did not work: ${e.message}`); }
-            } }) : null)))
+            el("span", { class: "exp-verdict" }, stateIcon(c.behind ? "changed" : "ok"), c.behind ? "Catching up at its next run" : c.took.length ? `Up to date, ${plural(c.took.length, "resource")} taken in` : "Nothing to take in yet"),
+            el("small", { text: `Last run ${since(c.time)}. Written in ${c.origin}.` }),
+            c.behind && canAct ? applyNow(c.host) : null)))
           : el("span", { class: "muted", text: g.collects.length ? "None with that in its name." : "No host that has run collects this. Until one does, these resources are applied nowhere." })),
         invField(`Exported by (${g.exports.length})`, exports.length ? [
-          exports.slice(0, cap).map((e) => el("div", { class: "exp-row", title: `Declared in ${e.origin}` },
+          exports.slice(0, cap).map((e) => el("div", { class: "exp-row" },
             el("div", {}, hostLink(e.host)),
             el("div", {}, el("code", { text: `${e.type}[${e.title}]` }),
-              el("small", { text: e.taken_by.length ? `Taken in by ${e.taken_by.join(", ")}` : g.collects.length ? "Not taken in yet. The hosts that collect it do so at their next run." : "Not taken in by any host." })))),
+              el("small", { text: `Written in ${e.origin}. ${e.taken_by.length ? `Taken in by ${some(e.taken_by)}.` : g.collects.length ? "Not taken in yet." : "Not taken in by any host."}` })))),
           exports.length > cap ? el("button", { class: "link", type: "button", text: `Show all ${exports.length}`, onclick: () => { full.add(id); opened.add(id); draw(); } }) : null,
-        ] : el("span", { class: "muted", text: g.exports.length ? "None with that in its name." : "No host that has run exports this. A host's exports are known from its first run after the manifest asks for them." }))));
+        ] : el("span", { class: "muted", text: g.exports.length ? "None with that in its name." : "No host that has run exports this." }))));
     }
-    const tags = sorted.length;
-    list.replaceChildren(el("div", { class: "run-head" }, el("strong", { text: q ? `${rows.length} of ${plural(tags, "tag")}` : plural(tags, "tag") }),
-      el("small", { class: "muted", text: `${plural(res.exports.length, "exported resource")}, ${plural(new Set(res.collects.map((c) => c.host)).size, "host collects", "hosts collect")}` })),
-      ...(rows.length ? rows : [el("div", { class: "res" }, el("p", { class: "muted", text: tags ? "Nothing with that in its name." : "No host exports or collects anything yet. Give a resource export: in a manifest, and take it in on other hosts with collect:." }))]));
+    custom.hidden = !sorted.length;
+    custom.replaceChildren(el("div", { class: "run-head" }, el("strong", { text: "From your own manifests" }),
+      el("small", { class: "muted", text: "export and collect lines; changed where they are written" })),
+      ...(rows.length ? rows : [el("div", { class: "res" }, el("p", { class: "muted", text: "Nothing with that in its name." }))]));
   }
   draw();
-  // A tag in the picture opens its part of the list below.
-  const toTag = (tag) => {
+  // The picture: a lane per connection that is in use, then per tag.
+  const lanes = [
+    ...conns.filter((c) => !c.off && c.exporters.length).map((c) => ({
+      tag: modShort(c.from), id: "conn:" + c.id, sub: `to ${modShort(c.to)}`,
+      exports: res.exports.filter((e) => e.connection === c.id),
+      collects: c.collectors.map((k) => ({ host: k.host, took: { length: k.took }, behind: k.behind })) })),
+    ...sorted.map((g) => ({ ...g, id: g.tag || "\u0000none" }))];
+  const toFold = (id) => {
     if (find.value) { find.value = ""; draw(); }
-    const fold = [...list.querySelectorAll("details.inv-fold")].find((d) => d.dataset.id === (tag || "\u0000none"));
+    const fold = [...body.querySelectorAll("details.inv-fold")].find((d) => d.dataset.id === id);
     if (fold) { fold.open = true; fold.scrollIntoView({ behavior: "smooth", block: "start" }); }
   };
-  body.replaceChildren(sorted.length ? exportsMap(sorted, toTag) : null, el("div", { class: "inv-add" }, find), list,
-    el("p", { class: "muted", text: "What a host exports is known from its run, and reaches the hosts that collect it at their next run after that. A host that leaves the inventory takes its exports with it. Only names are shown here, never what a resource holds." }));
+  body.replaceChildren(...[
+    note ? el("div", { class: "inv-pending is-locked", role: "status" }, el("strong", { text: note })) : null,
+    lanes.length ? exportsMap(lanes, toFold) : null, el("div", { class: "inv-add" }, find), list, custom,
+    el("p", { class: "muted", text: "A change here is written to the inventory as the variable connections_off. What changes reaches the other side within a minute or two: the server asks the hosts that take it in to run. Only names are shown, never what is sent." })].filter(Boolean));
 }
 $("nav-exports").addEventListener("click", () => openExports());
 $("nav-secrets").addEventListener("click", () => openSecrets());

@@ -460,6 +460,7 @@ func demoExports(fleet []demoHost, now time.Time) ([]byte, error) {
 		return false
 	}
 	var backends, targets []compile.Taken
+	var exporters []string
 	for i, h := range fleet {
 		age := time.Duration(hashOf(h.name)%700+30) * time.Hour
 		if in(h, "web") && in(h, "ams") {
@@ -471,7 +472,11 @@ func demoExports(fleet []demoHost, now time.Time) ([]byte, error) {
 			backends = append(backends, t)
 			res.Exports = append(res.Exports, e)
 		}
-		e := compile.SharedExport{Host: h.name, Tag: "prometheus", Type: "file", Title: "/etc/prometheus/targets.d/" + h.name + ".yaml", Origin: "roles/base.yaml:58", Changed: stamp(age), TakenBy: []string{"mon-fra-01.example.com", "mon-fra-02.example.com"}}
+		e := compile.SharedExport{Host: h.name, Connection: "acme.node_exporter/metrics", Type: "file", Title: "/etc/prometheus/targets.d/" + h.name + ".yaml", Origin: "modules/acme.node_exporter/roles/main.yaml:58", Changed: stamp(age), TakenBy: []string{"mon-fra-01.example.com", "mon-fra-02.example.com"}}
+		if h.name == "db-nyc-03.example.com" { // left out, in its own variables
+			continue
+		}
+		exporters = append(exporters, h.name)
 		targets = append(targets, compile.Taken{Host: h.name, Type: e.Type, Title: e.Title})
 		res.Exports = append(res.Exports, e)
 		if in(h, "ci") {
@@ -481,8 +486,18 @@ func demoExports(fleet []demoHost, now time.Time) ([]byte, error) {
 	res.Collects = append(res.Collects,
 		compile.SharedCollect{Host: "lb-ams-01.example.com", Types: []string{"file"}, Tag: "backends", Where: `exporter.groups has "ams"`, Origin: "roles/lb.yaml:22", Time: stamp(4 * time.Minute), Took: backends},
 		compile.SharedCollect{Host: "lb-ams-02.example.com", Types: []string{"file"}, Tag: "backends", Where: `exporter.groups has "ams"`, Origin: "roles/lb.yaml:22", Time: stamp(19 * time.Minute), Took: backends[:len(backends)-1], Behind: true},
-		compile.SharedCollect{Host: "mon-fra-01.example.com", Types: []string{"file"}, Tag: "prometheus", Origin: "roles/monitoring.yaml:14", Time: stamp(7 * time.Minute), Took: targets},
-		compile.SharedCollect{Host: "mon-fra-02.example.com", Types: []string{"file"}, Tag: "prometheus", Origin: "roles/monitoring.yaml:14", Time: stamp(22 * time.Minute), Took: targets},
+		compile.SharedCollect{Host: "mon-fra-01.example.com", Types: []string{"file"}, Module: "acme.prometheus", Origin: "modules/acme.prometheus/roles/main.yaml:89", Time: stamp(7 * time.Minute), Took: targets},
+		compile.SharedCollect{Host: "mon-fra-02.example.com", Types: []string{"file"}, Module: "acme.prometheus", Origin: "modules/acme.prometheus/roles/main.yaml:89", Time: stamp(22 * time.Minute), Took: targets},
 		compile.SharedCollect{Host: "db-fra-01.example.com", Types: []string{"line"}, Tag: "backup-clients", Origin: "roles/postgres.yaml:61", Time: stamp(15 * time.Minute), Took: []compile.Taken{}})
+	res.Connections = []pull.ConnectionInfo{
+		{ID: "acme.alertmanager/alerts", From: "acme.alertmanager", Name: "alerts", To: "acme.prometheus", Description: "Prometheus sends its alerts to this Alertmanager", ToInstalled: true,
+			OffFor: []pull.ConnectionOff{}, Exporters: []string{}, Collectors: []pull.ConnectionCollector{
+				{Host: "mon-fra-01.example.com", Time: stamp(7 * time.Minute)}, {Host: "mon-fra-02.example.com", Time: stamp(22 * time.Minute)}}},
+		{ID: "acme.node_exporter/metrics", From: "acme.node_exporter", Name: "metrics", To: "acme.prometheus", Description: "Prometheus reads this host's metrics", ToInstalled: true,
+			OffFor: []pull.ConnectionOff{{Host: "db-nyc-03.example.com", By: "host"}}, Exporters: exporters, Resources: len(exporters), Collectors: []pull.ConnectionCollector{
+				{Host: "mon-fra-01.example.com", Took: len(exporters), Time: stamp(7 * time.Minute)}, {Host: "mon-fra-02.example.com", Took: len(exporters), Time: stamp(22 * time.Minute)}}},
+		{ID: "acme.prometheus/datasource", From: "acme.prometheus", Name: "datasource", To: "acme.grafana", Description: "Grafana reads the metrics in this Prometheus", ToInstalled: true, Off: true,
+			OffFor: []pull.ConnectionOff{}, Exporters: []string{}, Collectors: []pull.ConnectionCollector{}},
+	}
 	return json.Marshal(res)
 }

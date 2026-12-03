@@ -45,6 +45,11 @@ type Exported struct {
 	Title  string         `json:"title"`
 	Attrs  map[string]any `json:"attrs,omitempty"`
 	Origin string         `json:"origin"`
+	// To and Connection are set for what a module offers another module
+	// (`connect:`): the module that takes it in, and which connection of
+	// the exporting module it is.
+	To         string `json:"to,omitempty"`
+	Connection string `json:"connection,omitempty"`
 }
 
 // Collected is one `collect:` of a host as it turned out: what it asked
@@ -55,6 +60,24 @@ type Collected struct {
 	Where  string   `json:"where,omitempty"`
 	Origin string   `json:"origin"`
 	Took   []Taken  `json:"took"`
+	// Module is set for a collect that takes what is connected to its
+	// module (`connected: true`).
+	Module string `json:"module,omitempty"`
+}
+
+// fits says whether a collect asks for an exported resource: one that
+// was connected to its module, or else one with its tag.
+func fits(types []string, tag, module string, e Exported) bool {
+	return Fits(types, tag, module, e)
+}
+
+// Fits is fits, for the server: which hosts' collects ask for what
+// another host just started or stopped exporting.
+func Fits(types []string, tag, module string, e Exported) bool {
+	if !contains(types, e.Type) || e.To != module {
+		return false
+	}
+	return module != "" || tag == "" || tag == e.Tag
 }
 
 // Taken is an exported resource that a collect took in.
@@ -77,6 +100,7 @@ type CollectedBy struct {
 type collect struct {
 	types    []string
 	tag      string
+	module   string // set by `connected: true`: takes what is connected to this module
 	where    string
 	rels     map[string][]string
 	rollback any
@@ -156,11 +180,46 @@ func exportTag(d *Decl, scope map[string]any) (tag string, exported bool, err er
 	return "", false, fmt.Errorf("expected true or a tag, not %v", v)
 }
 
+// connect reads a declaration's `connect:`: the name of a connection of
+// the module the declaration is in. It returns the module that takes it
+// in and the connection's id, and whether the project turned it off for
+// this host.
+func (c *compiler) connect(m *Manifest, d *Decl, scope map[string]any) (to, id string, off bool, err error) {
+	raw, set := d.Meta["connect"]
+	if !set {
+		return "", "", false, nil
+	}
+	v, err := renderAny(raw, scope)
+	if err != nil {
+		return "", "", false, err
+	}
+	name := strings.TrimSpace(fmt.Sprint(v))
+	mod := c.mods.moduleOf(m.Path)
+	if mod == nil {
+		return "", "", false, fmt.Errorf("connect is for the resources of a module, which says in its module.yaml what it connects to; in your own manifests, use export with a tag")
+	}
+	con, ok := mod.Connections[name]
+	if !ok {
+		names := make([]string, 0, len(mod.Connections))
+		for n := range mod.Connections {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		return "", "", false, fmt.Errorf("the module %s has no connection %q in its module.yaml (it has: %s)", mod.Name, name, strings.Join(names, ", "))
+	}
+	id = ConnectionID(mod.Name, name)
+	offs := offList(scope[ConnectionsOffVar])
+	if c.in.Inventory != nil {
+		offs = append(offs, c.in.Inventory.ConnectionsOff(c.in.Host)...)
+	}
+	return con.To, id, contains(offs, id), nil
+}
+
 // export sets a resource aside for other hosts. It is worked out here as
 // far as that takes this host: its templates and files are read now, so
 // that what travels is plain content. A use of a composite type travels
 // as its parameters, and becomes its resources where it is collected.
-func (c *compiler) export(m *Manifest, d *Decl, tag, title string, attrs map[string]any, rels map[string][]string, scope map[string]any, origin string) error {
+func (c *compiler) export(m *Manifest, d *Decl, tag, to, conn, title string, attrs map[string]any, rels map[string][]string, scope map[string]any, origin string) error {
 	fail := func(format string, args ...any) error {
 		return fmt.Errorf("%s: %s[%s]: %s", origin, d.Type, title, fmt.Sprintf(format, args...))
 	}
@@ -175,7 +234,7 @@ func (c *compiler) export(m *Manifest, d *Decl, tag, title string, attrs map[str
 	if _, set := d.Meta["rollback"]; set {
 		return fail("an exported resource cannot have rollback here; give it on the collect that takes it in")
 	}
-	e := Exported{Host: c.in.Host.Name, Tag: tag, Type: d.Type, Title: title, Attrs: merge(attrs), Origin: origin}
+	e := Exported{Host: c.in.Host.Name, Tag: tag, Type: d.Type, Title: title, Attrs: merge(attrs), Origin: origin, To: to, Connection: conn}
 	if comp := c.mods.types[d.Type]; comp == nil || comp.Script != nil {
 		r := &core.Resource{Type: d.Type, Title: title, Origin: origin, Attrs: merge(attrs)}
 		if err := core.Normalize(r); err != nil {
@@ -231,12 +290,23 @@ func (c *compiler) wantCollected(m *Manifest, d *Decl, data map[string]any, orig
 		switch key {
 		case "tag":
 			col.tag = fmt.Sprint(v)
+		case "connected":
+			if truthy(v) {
+				mod := c.mods.moduleOf(m.Path)
+				if mod == nil {
+					return fail("connected is for a module's collect: it takes in what other modules connect to that module. In your own manifests, collect by tag")
+				}
+				col.module = mod.Name
+			}
 		case "where":
 			// A condition: kept as written, judged per exported resource.
 			col.where = fmt.Sprint(raw)
 		default:
-			return fail("unknown key %q (expected tag, where, and require, before, notify, subscribe, rollback, when)", key)
+			return fail("unknown key %q (expected tag, connected, where, and require, before, notify, subscribe, rollback, when)", key)
 		}
+	}
+	if col.module != "" && col.tag != "" {
+		return fail("a collect is given connected or a tag, not both")
 	}
 	for _, rawType := range d.Titles {
 		typ, err := render(rawType, data)
@@ -302,9 +372,9 @@ func (c *compiler) collectAll() error {
 	})
 	taken := map[string]string{} // type[title] -> the host it came from
 	for _, col := range c.collects {
-		done := Collected{Types: col.types, Tag: col.tag, Where: col.where, Origin: col.origin, Took: []Taken{}}
+		done := Collected{Types: col.types, Tag: col.tag, Where: col.where, Origin: col.origin, Took: []Taken{}, Module: col.module}
 		for _, e := range offered {
-			if !contains(col.types, e.Type) || (col.tag != "" && col.tag != e.Tag) {
+			if !fits(col.types, col.tag, col.module, e) {
 				continue
 			}
 			if col.where != "" {
@@ -519,6 +589,10 @@ type SharedExport struct {
 	Origin  string   `json:"origin"`
 	Changed string   `json:"changed,omitempty"` // when this host's exports last changed
 	TakenBy []string `json:"taken_by"`
+	// Connection and To are set for what a module connects to another
+	// module: which connection it is, and the module that takes it in.
+	Connection string `json:"connection,omitempty"`
+	To         string `json:"to,omitempty"`
 }
 
 // SharedCollect is a collect of a host. Behind says that what it took in
@@ -533,6 +607,8 @@ type SharedCollect struct {
 	Time   string   `json:"time"`
 	Took   []Taken  `json:"took"`
 	Behind bool     `json:"behind"`
+	// Module is set for a collect of what is connected to that module.
+	Module string `json:"module,omitempty"`
 }
 
 // LoadShared puts together what is kept in dir. It shows names and where
@@ -557,7 +633,7 @@ func LoadShared(dir string, known func(host string) bool) (*Shared, error) {
 	for _, by := range collected {
 		when, _ := time.Parse(time.RFC3339Nano, by.Time)
 		for _, col := range by.Collects {
-			sc := SharedCollect{Host: by.Host, Types: col.Types, Tag: col.Tag, Where: col.Where, Origin: col.Origin, Time: by.Time, Took: col.Took}
+			sc := SharedCollect{Host: by.Host, Types: col.Types, Tag: col.Tag, Where: col.Where, Origin: col.Origin, Time: by.Time, Took: col.Took, Module: col.Module}
 			if sc.Took == nil {
 				sc.Took = []Taken{}
 			}
@@ -575,7 +651,7 @@ func LoadShared(dir string, known func(host string) bool) (*Shared, error) {
 			// this host last looked. A `where` may yet leave it out: that
 			// shows at the next run, which is all "behind" promises.
 			for _, e := range exported {
-				if !contains(col.Types, e.Type) || (col.Tag != "" && col.Tag != e.Tag) {
+				if !fits(col.Types, col.Tag, col.Module, e) {
 					continue
 				}
 				// Its own exports it always has as they are.
@@ -587,7 +663,7 @@ func LoadShared(dir string, known func(host string) bool) (*Shared, error) {
 		}
 	}
 	for _, e := range exported {
-		se := SharedExport{Host: e.Host, Tag: e.Tag, Type: e.Type, Title: e.Title, Origin: e.Origin, TakenBy: []string{}}
+		se := SharedExport{Host: e.Host, Tag: e.Tag, Type: e.Type, Title: e.Title, Origin: e.Origin, TakenBy: []string{}, Connection: e.Connection, To: e.To}
 		if t, ok := changed[e.Host]; ok {
 			se.Changed = t.UTC().Format(time.RFC3339)
 		}

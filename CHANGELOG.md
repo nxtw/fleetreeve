@@ -4,6 +4,31 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.9.0
+
+- **New: connections between modules.** Modules that belong together
+  now find each other by themselves. A module says in its `module.yaml`
+  what it connects to (`connections:`), its resources say `connect:`,
+  the other module takes them in with `collect:` and `connected: true`.
+  As soon as both modules are in use the connection is there: no tag to
+  choose, no variable to set on either side. See
+  [Connections](docs/connections.md). The modules of
+  fleetreeve-modules v0.20.0 use it for Prometheus, node_exporter,
+  Alertmanager, Loki and Grafana.
+- **Changed: the console's page *Exports* is now *Connections*,** and you
+  can change things there. It lists each connection in the module's own
+  words ("Prometheus reads this host's metrics") with the hosts on both
+  sides. Admins on a console that may change the inventory can turn a
+  connection off or on, and leave single hosts out. What it writes is the
+  variable `connections_off` in the inventory, which you can also set by
+  hand. What your own manifests export is on the same page, under *From
+  your own manifests*.
+- **Changed: an export no longer waits for the collecting host's next
+  run.** When what a host exports changes, the server asks the hosts
+  whose `collect` fits to run now. This holds for connections and for
+  your own `export:` and `collect:` alike, on a server that takes
+  requests for hosts (`-actions`, which `fleetreeve setup` gives it).
+
 ## 0.8.0
 
 - **New: you can see what hosts export for each other.** The console has

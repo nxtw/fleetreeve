@@ -19,7 +19,7 @@ same port as the node endpoints. The full reference is
 | `GET /v1/inventory` | the inventory as it is written, the modules to choose from, and whether the server may write the file | inventory |
 | `POST /v1/inventory` | change it: `{"version": "...", "changes": [...]}`; with `"dry_run": true` only say what it means for each host. See [Inventory](inventory.md#in-the-console) | inventory |
 | `GET /v1/modules` | the modules installed in the project: where each came from, which hosts have it, its types, and its settings with where the project sets them | inventory |
-| `GET /v1/exports` | the [exported resources](exported-resources.md#seeing-what-is-exported): what each host exports, which hosts took it in, and which collects have yet to catch up. Names only | read |
+| `GET /v1/exports` | the [connections](connections.md) between modules with the hosts on both sides and for whom each is off, and the [exported resources](exported-resources.md#seeing-what-is-exported): what each host exports, which hosts took it in, and which collects have yet to catch up. Names only | read |
 | `GET /v1/secrets` | the names of the [secrets](secrets.md) and when each was last set; never a value | secrets |
 | `PUT /v1/secrets/{name}` | set a secret: `{"value": "..."}` | secrets |
 | `DELETE /v1/secrets/{name}` | remove one | secrets |

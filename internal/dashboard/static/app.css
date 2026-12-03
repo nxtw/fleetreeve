@@ -555,7 +555,7 @@ body.has-page .nav-item.is-current:not(.is-here) { background: none; color: inhe
 .inv-effect[open] > summary::before { transform: rotate(45deg); }
 
 /* ---- exported resources ---- */
-.exp-row { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); gap: 4px 16px; padding: 8px 0; align-items: start; }
+.exp-row { width: 100%; display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); gap: 4px 16px; padding: 8px 0; align-items: start; }
 .exp-row + .exp-row { border-top: 1px solid var(--line); }
 .exp-row code { overflow-wrap: anywhere; }
 .exp-row small { display: block; color: var(--ink-3); margin-top: 2px; }
@@ -599,3 +599,7 @@ body.has-page .nav-item.is-current:not(.is-here) { background: none; color: inhe
 .exp-key { width: 24px; height: 0; border-top: 3px dashed var(--accent); }
 .exp-key.is-wait { border-top: 3px dotted var(--drift); }
 .exp-key.is-none { border-top: 3px dotted var(--stale); }
+.conn-says { font-weight: 650; }
+.inv-fold > .actions { padding: 14px 0 4px; }
+.inv-fold > .confirm { margin-top: 12px; }
+.exp-row .link + small, .exp-row .exp-verdict + .link { margin-left: 10px; }

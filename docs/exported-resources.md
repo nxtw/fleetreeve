@@ -1,5 +1,10 @@
 # Exported resources
 
+> Modules that belong together - Prometheus and the hosts it reads,
+> Grafana and its data sources - find each other by themselves, through
+> [connections](connections.md). This page is about the mechanism under
+> that, for your own manifests.
+
 Sometimes what one host needs depends on which other hosts there are. A
 load balancer needs a line for every web server. A monitoring server
 needs to know every host. A backup server needs to let every client in.
@@ -116,17 +121,20 @@ which is at its run. So:
 - a host that has never run has exported nothing yet;
 - a change in what a host exports follows the same way.
 
-With hosts running every half hour, a new backend is in the load balancer
-within the hour. To have it sooner, run the exporter and then the
-collector by hand (or *Run now* in the console).
+The server does not leave that to the clock: when what a host exports
+changes, it asks the hosts whose `collect` fits to run now. So a new
+backend is in the load balancer a minute or two after the web server's
+own run. (A server started without `-actions` cannot ask; there it is the
+collecting host's next run.)
 
 ## Seeing what is exported
 
 Exported resources happen between hosts, so no single host's report
 shows the whole of it. Two places do.
 
-**In the console**, the page *Exports* lists every tag with the hosts
-that collect it and the hosts that export for it:
+**In the console**, the page *Connections* lists, under *From your own
+manifests*, every tag with the hosts that collect it and the hosts that
+export for it:
 
 - on top, a moving picture with a lane per tag: the hosts that export on
   the left, the server that keeps it in the middle, the hosts that
@@ -139,8 +147,8 @@ that collect it and the hosts that export for it:
 - per exported resource: the host it comes from and the hosts that took
   it in, or that no host has yet;
 - per tag, what needs your eye: *No host collects this* (it is applied
-  nowhere), *Nothing is exported yet*, or how many hosts will catch up
-  at their next run. For such a host, *Apply now* does it at once.
+  nowhere), *Nothing is exported yet*, or how many hosts are catching
+  up. For such a host, *Apply now* does it at once.
 
 On a host's own page, under *Resources*, a resource that was taken in
 from another host says which host exported it.

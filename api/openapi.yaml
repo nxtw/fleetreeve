@@ -452,6 +452,37 @@ paths:
                 type: object
                 properties:
                   enabled: {type: boolean, description: "False when the server keeps no exported resources (`serve -exports`)."}
+                  connections:
+                    type: array
+                    description: What the installed modules can connect, and how each stands.
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, description: "`<module>/<connection>`, as `connections_off` names it."}
+                        from: {type: string, description: The module whose hosts offer.}
+                        name: {type: string}
+                        to: {type: string, description: The module whose hosts take it in.}
+                        description: {type: string}
+                        to_installed: {type: boolean}
+                        "off": {type: boolean, description: Turned off for every host, in the inventory's own variables.}
+                        off_for:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              host: {type: string}
+                              by: {type: string, description: "`host`, `inventory`, or the name of a group."}
+                        exporters: {type: array, items: {type: string}, description: Hosts that offer it, as of their last run.}
+                        resources: {type: integer}
+                        collectors:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              host: {type: string}
+                              took: {type: integer}
+                              behind: {type: boolean}
+                              time: {type: string, format: date-time}
                   exports:
                     type: array
                     items:
@@ -464,6 +495,8 @@ paths:
                         origin: {type: string, description: "Where it is declared: a manifest and line."}
                         changed: {type: string, format: date-time, description: When what this host exports last changed.}
                         taken_by: {type: array, items: {type: string}, description: The hosts that collected it at their last run.}
+                        connection: {type: string, description: "Set for what a module connects to another module: `<module>/<connection>`."}
+                        to: {type: string, description: With `connection`, the module that takes it in.}
                   collects:
                     type: array
                     items:
@@ -476,6 +509,7 @@ paths:
                         origin: {type: string}
                         time: {type: string, format: date-time, description: When the host's catalog was last compiled.}
                         behind: {type: boolean}
+                        module: {type: string, description: Set for a collect of what is connected to that module.}
                         took:
                           type: array
                           items:
