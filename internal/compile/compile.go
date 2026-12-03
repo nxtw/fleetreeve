@@ -80,6 +80,7 @@ type compiler struct {
 	stack      []string
 	exports    []Exported // what this host exports
 	collects   []collect  // what it asked to collect, done once all is declared
+	collected  []Collected
 	secrets    *secretBox
 }
 
@@ -94,29 +95,36 @@ func Compile(in Input) (*core.Catalog, error) {
 // CompileExports is Compile, and also returns what the host exports for
 // other hosts to collect.
 func CompileExports(in Input) (*core.Catalog, []Exported, error) {
-	cat, exports, err := compileOne(in)
+	cat, exports, _, err := compileOne(in)
 	if err != nil {
 		return nil, nil, err
 	}
 	return cat, exports, nil
 }
 
-func compileOne(in Input) (*core.Catalog, []Exported, error) {
+// CompileShared is CompileExports, and also returns what the host's
+// collects took in, and from whom: what there is to show of exported
+// resources once the catalog is on its way.
+func CompileShared(in Input) (*core.Catalog, []Exported, []Collected, error) {
+	return compileOne(in)
+}
+
+func compileOne(in Input) (*core.Catalog, []Exported, []Collected, error) {
 	// Facts and -e values arrive as JSON, where every number is a float.
 	// Whole numbers become ints so `gt .facts.cpu.count 4` compares cleanly.
 	in.Facts, _ = wholeNumbers(in.Facts).(map[string]any)
 	in.Extra, _ = wholeNumbers(in.Extra).(map[string]any)
 	c, _, err := newCompiler(in)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if err := c.manifest(in.Manifest, nil, nil); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// Collected resources come last: by now the host's own exports are
 	// known too, wherever in the manifests they were declared.
 	if err := c.collectAll(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// References to a use of a composite type mean everything it is made of.
 	for _, r := range c.res {
@@ -125,7 +133,7 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 	byID := map[string]*core.Resource{}
 	for _, r := range c.res {
 		if prev, dup := byID[r.ID()]; dup {
-			return nil, nil, fmt.Errorf("%s: duplicate resource %s (already declared at %s)", r.Origin, r.ID(), prev.Origin)
+			return nil, nil, nil, fmt.Errorf("%s: duplicate resource %s (already declared at %s)", r.Origin, r.ID(), prev.Origin)
 		}
 		byID[r.ID()] = r
 	}
@@ -133,7 +141,7 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 		t, _ := core.Lookup(r.Type)
 		if ct, ok := t.(core.Conflicter); ok {
 			if err := ct.Conflicts(r, func(id string) *core.Resource { return byID[id] }); err != nil {
-				return nil, nil, fmt.Errorf("%s: %s: %v", r.Origin, r.ID(), err)
+				return nil, nil, nil, fmt.Errorf("%s: %s: %v", r.Origin, r.ID(), err)
 			}
 		}
 	}
@@ -164,7 +172,7 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 				for id := range byID {
 					ids = append(ids, id)
 				}
-				return nil, nil, fmt.Errorf("%s: %s: %s references %s, which is not declared%s", l.origin, l.from, l.rel, l.to, core.Suggest(l.to, ids))
+				return nil, nil, nil, fmt.Errorf("%s: %s: %s references %s, which is not declared%s", l.origin, l.from, l.rel, l.to, core.Suggest(l.to, ids))
 			}
 			for _, from := range c.members(l.from) {
 				if l.rel == "before" {
@@ -177,15 +185,15 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 	}
 	name, err := StateName(in.Manifest)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// What holds a secret is not shown, here or by the hosts that collect it.
 	if err := c.secrets.guard(c.res); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for i := range c.exports {
 		if c.secrets.holds(c.exports[i].Title) {
-			return nil, nil, fmt.Errorf("%s: the title of an exported %s holds a secret; a title is shown everywhere and cannot be hidden", c.exports[i].Origin, c.exports[i].Type)
+			return nil, nil, nil, fmt.Errorf("%s: the title of an exported %s holds a secret; a title is shown everywhere and cannot be hidden", c.exports[i].Origin, c.exports[i].Type)
 		}
 		if c.exports[i].Type == "file" && c.secrets.holds(c.exports[i].Attrs) {
 			c.exports[i].Attrs["sensitive"] = true
@@ -196,9 +204,9 @@ func compileOne(in Input) (*core.Catalog, []Exported, error) {
 		cat.Types = c.used
 	}
 	if _, err := cat.Graph(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return cat, c.exports, nil
+	return cat, c.exports, c.collected, nil
 }
 
 // IncludedModule is a role of a module that a host's configuration

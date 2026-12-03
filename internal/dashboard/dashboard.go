@@ -291,6 +291,7 @@ func (d *Dashboard) Handler() http.Handler {
 	mux.HandleFunc("GET /api/inventory", d.getInventory)
 	mux.HandleFunc("POST /api/inventory", d.changeInventory)
 	mux.HandleFunc("GET /api/modules", d.getModules)
+	mux.HandleFunc("GET /api/exports", d.exports)
 	mux.HandleFunc("GET /api/hosts/{name}", d.host)
 	mux.HandleFunc("GET /api/history", d.history)
 	mux.HandleFunc("POST /api/run", d.run)
@@ -612,6 +613,13 @@ func (d *Dashboard) history(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
+}
+
+// exports: what hosts export for each other and who took it in. Names
+// only, as in a report, so it is for everyone who may look.
+func (d *Dashboard) exports(w http.ResponseWriter, r *http.Request) {
+	b, err := d.Source.Get(r.Context(), "/v1/exports")
+	passOn(w, b, err)
 }
 
 // mayBeforeChange is what an account may still ask for while it has to

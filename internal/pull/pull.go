@@ -264,6 +264,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/secrets/{name...}", s.dropSecret)
 	mux.HandleFunc("GET /v1/inventory", s.getInventory)
 	mux.HandleFunc("GET /v1/modules", s.getModules)
+	mux.HandleFunc("GET /v1/exports", s.getExports)
 	mux.HandleFunc("POST /v1/inventory", s.changeInventory)
 	mux.HandleFunc("PUT /v1/hosts/{name}", s.registerHost)
 	mux.HandleFunc("DELETE /v1/hosts/{name}", s.unregisterHost)
@@ -575,6 +576,7 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 	in := compile.Input{Manifest: s.Manifest, Host: h, Inventory: inv, Facts: req.Facts, Extra: s.Extra, Prune: s.Prune, NoExports: s.Exports == "",
 		Secrets: s.secretFunc(r.Context())}
 	s.keepFacts(h.Name, req.Facts)
+	asOf := time.Now()
 	if s.Exports != "" {
 		// What the other hosts exported, as far as they are still hosts:
 		// one that left the inventory takes its exports with it.
@@ -586,7 +588,7 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Exports = exported
 	}
-	cat, exports, err := compile.CompileExports(in)
+	cat, exports, collected, err := compile.CompileShared(in)
 	if err != nil {
 		s.Log.Error("catalog: compile error", "remote", r.RemoteAddr, "host", h.Name, "error", err.Error())
 		apiError(w, err.Error(), http.StatusUnprocessableEntity)
@@ -598,6 +600,11 @@ func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
 			s.Log.Error("catalog: keeping exported resources failed", "host", h.Name, "error", err.Error())
 			apiError(w, "keeping exported resources failed", http.StatusInternalServerError)
 			return
+		}
+		// And what it took in of the others', which is only there to be
+		// shown: not a reason to keep a host from its catalog.
+		if err := compile.SaveCollected(s.Exports, h.Name, collected, asOf); err != nil {
+			s.Log.Warn("catalog: keeping what was collected failed", "host", h.Name, "error", err.Error())
 		}
 	}
 	s.Log.Info("catalog served", "remote", r.RemoteAddr, "host", h.Name, "resources", len(cat.Resources))

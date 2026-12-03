@@ -2,6 +2,7 @@ package pull
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -24,7 +25,7 @@ func TestServerExportsBetweenHosts(t *testing.T) {
 	}
 	inventory := "groups:\n  web: {hosts: [web1.example.com, web2.example.com]}\n  lb: {hosts: [lb1.example.com]}\nhosts:\n  web1.example.com: {address: 10.0.0.11}\n  web2.example.com: {address: 10.0.0.12}\n  lb1.example.com: {address: 10.0.0.1}\n"
 	write("inv.yaml", inventory)
-	write("site.yaml", `
+	site := `
 resources:
   - line: "backend {{ .host.name }}"
     path: /etc/haproxy/backends.list
@@ -34,7 +35,8 @@ resources:
   - collect: line
     tag: backends
     when: host.groups has "lb"
-`)
+`
+	write("site.yaml", site)
 	secret := []byte("0123456789abcdef0123456789abcdef")
 	store := filepath.Join(dir, "exports")
 	s := &Server{Manifest: filepath.Join(dir, "site.yaml"), Inventory: filepath.Join(dir, "inv.yaml"), Secret: secret, Exports: store, Log: slog.New(slog.DiscardHandler)}
@@ -71,6 +73,52 @@ resources:
 	if got := titles(catalog("lb1.example.com")); got != "line[backend web1.example.com] line[backend web2.example.com]" {
 		t.Errorf("after web2.example.com: %q", got)
 	}
+	// What there is to see of it: who exports, who took it in, and who has
+	// yet to catch up.
+	shared := func() ExportsResponse {
+		t.Helper()
+		c, err := NewClient(srv.URL, "", "", "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := c.Get(context.Background(), "/v1/exports", APIToken(secret, "read"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var res ExportsResponse
+		if err := json.Unmarshal(b, &res); err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := shared()
+	if !res.Enabled || len(res.Exports) != 2 || len(res.Collects) != 1 {
+		t.Fatalf("exports: %+v", res)
+	}
+	if e := res.Exports[0]; e.Host != "web1.example.com" || e.Tag != "backends" || e.Type != "line" || strings.Join(e.TakenBy, ",") != "lb1.example.com" || !strings.Contains(e.Origin, "site.yaml") || e.Changed == "" {
+		t.Errorf("first export: %+v", e)
+	}
+	if c := res.Collects[0]; c.Host != "lb1.example.com" || c.Tag != "backends" || len(c.Took) != 2 || c.Behind {
+		t.Errorf("the collect, up to date: %+v", c)
+	}
+	if b, _ := json.Marshal(res); strings.Contains(string(b), "8080") {
+		t.Errorf("what a resource holds is shown: %s", b)
+	}
+	// web2 changes what it exports: the load balancer is behind until it
+	// has run again.
+	write("site.yaml", strings.Replace(site, ":8080", ":8081", 1))
+	catalog("web2.example.com")
+	if c := shared().Collects[0]; !c.Behind {
+		t.Errorf("the collect after the web servers' export changed: %+v", c)
+	}
+	catalog("lb1.example.com")
+	if c := shared().Collects[0]; c.Behind || len(c.Took) != 2 {
+		t.Errorf("the collect after its host ran again: %+v", c)
+	}
+	write("site.yaml", site)
+	catalog("web2.example.com")
+	catalog("lb1.example.com")
+
 	// A host taken out of the inventory takes its exports with it, at once.
 	write("inv.yaml", strings.Replace(strings.Replace(inventory, "[web1.example.com, web2.example.com]", "[web1.example.com]", 1), "  web2.example.com: {address: 10.0.0.12}\n", "", 1))
 	if got := titles(catalog("lb1.example.com")); got != "line[backend web1.example.com]" {

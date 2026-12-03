@@ -433,6 +433,58 @@ paths:
                               from: {type: string}
                               direct: {type: boolean}
         "401": {description: Not the inventory or admin token.}
+  /v1/exports:
+    get:
+      tags: [management]
+      summary: Exported resources, and who collected them
+      description: |
+        What every host exports for the others, the hosts that took each
+        resource in, and every `collect` with what it took. Names and
+        where things are declared only, never what a resource holds.
+        A collect is `behind` when what there is to take changed after
+        its host last ran: it catches up at that host's next run.
+      responses:
+        "200":
+          description: The exported resources.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: {type: boolean, description: "False when the server keeps no exported resources (`serve -exports`)."}
+                  exports:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        host: {type: string, description: The host that exports it.}
+                        tag: {type: string}
+                        type: {type: string}
+                        title: {type: string}
+                        origin: {type: string, description: "Where it is declared: a manifest and line."}
+                        changed: {type: string, format: date-time, description: When what this host exports last changed.}
+                        taken_by: {type: array, items: {type: string}, description: The hosts that collected it at their last run.}
+                  collects:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        host: {type: string, description: The host that collects.}
+                        types: {type: array, items: {type: string}}
+                        tag: {type: string}
+                        where: {type: string}
+                        origin: {type: string}
+                        time: {type: string, format: date-time, description: When the host's catalog was last compiled.}
+                        behind: {type: boolean}
+                        took:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              host: {type: string}
+                              type: {type: string}
+                              title: {type: string}
+        "401": {$ref: "#/components/responses/Error"}
   /v1/secrets:
     get:
       tags: [management]

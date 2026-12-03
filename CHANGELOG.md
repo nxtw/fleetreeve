@@ -4,6 +4,22 @@ What changed for users, newest first. Versions follow
 [semantic versioning](https://semver.org); while the major version is 0, a
 minor version may change behaviour, and this file says where.
 
+## 0.8.0
+
+- **New: you can see what hosts export for each other.** The console has
+  a page *Exports*: per tag, the hosts that collect it, whether each is
+  up to date and what it took in, and every exported resource with the
+  hosts that took it. It says so when no host collects what is exported,
+  when a collect has nothing to take in yet, and when a host will only
+  catch up at its next run, with *Apply now* next to it. `fleetreeve
+  exports [tag]` shows the same in a terminal, and `GET /v1/exports` in
+  the API. Names only, never what a resource holds. A host's `collect`
+  is listed from its first run on this version.
+- **Changed: a resource taken in from another host says so** on the
+  host's page, under *Resources*: "exported by web1.example.com". It is
+  now listed under the manifest that collects it, where its source used
+  to read as a garbled name.
+
 ## 0.7.3
 
 - **Fixed: a change of the inventory showed in the log as

@@ -553,3 +553,14 @@ body.has-page .nav-item.is-current:not(.is-here) { background: none; color: inhe
 .inv-effect > summary::-webkit-details-marker { display: none; }
 .inv-effect > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.6px solid var(--ink-3); border-bottom: 1.6px solid var(--ink-3); transform: rotate(-45deg); transition: transform .12s ease; flex: none; align-self: center; margin: 0 4px 0 2px; }
 .inv-effect[open] > summary::before { transform: rotate(45deg); }
+
+/* ---- exported resources ---- */
+.exp-row { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); gap: 4px 16px; padding: 8px 0; align-items: start; }
+.exp-row + .exp-row { border-top: 1px solid var(--line); }
+.exp-row code { overflow-wrap: anywhere; }
+.exp-row small { display: block; color: var(--ink-3); margin-top: 2px; }
+.exp-row .link { text-align: left; overflow-wrap: anywhere; }
+.exp-row .button { margin-top: 8px; }
+.exp-verdict { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; font-weight: 500; }
+.inv-fold > summary .exp-verdict { margin-left: auto; color: var(--ink-2); }
+@media (max-width: 700px) { .exp-row { grid-template-columns: minmax(0, 1fr); } }

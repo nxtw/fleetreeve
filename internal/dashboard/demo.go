@@ -3,7 +3,9 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+
 	"fmt"
+	"github.com/nxtw/fleetreeve/internal/compile"
 	"hash/fnv"
 	"sort"
 	"strings"
@@ -341,6 +343,8 @@ func (d demoSource) Get(_ context.Context, path string) ([]byte, error) {
 		hosts = append(hosts, info)
 	}
 	switch {
+	case path == "/v1/exports":
+		return demoExports(fleet, now)
 	case strings.HasPrefix(path, "/v1/history"):
 		return demoHistory(path, fleet, now)
 	case path == "/v1/health":
@@ -439,4 +443,46 @@ func demoHistory(path string, fleet []demoHost, now time.Time) ([]byte, error) {
 		}
 	}
 	return json.Marshal(page)
+}
+
+// demoExports: load balancers that collect their backends, a monitoring
+// pair that collects every host, one export nobody asked for and one
+// collect that waits for its first export.
+func demoExports(fleet []demoHost, now time.Time) ([]byte, error) {
+	stamp := func(d time.Duration) string { return now.Add(-d).UTC().Format(time.RFC3339) }
+	res := pull.ExportsResponse{Enabled: true, Exports: []compile.SharedExport{}, Collects: []compile.SharedCollect{}}
+	in := func(h demoHost, group string) bool {
+		for _, g := range h.groups {
+			if g == group {
+				return true
+			}
+		}
+		return false
+	}
+	var backends, targets []compile.Taken
+	for i, h := range fleet {
+		age := time.Duration(hashOf(h.name)%700+30) * time.Hour
+		if in(h, "web") && in(h, "ams") {
+			e := compile.SharedExport{Host: h.name, Tag: "backends", Type: "file", Title: "/etc/haproxy/backends.d/" + h.name + ".cfg", Origin: "roles/web.yaml:31", Changed: stamp(age), TakenBy: []string{"lb-ams-01.example.com", "lb-ams-02.example.com"}}
+			t := compile.Taken{Host: h.name, Type: e.Type, Title: e.Title}
+			if h.name == "web-ams-08.example.com" { // new: one load balancer has not been by yet
+				e.Changed, e.TakenBy = stamp(11*time.Minute), []string{"lb-ams-01.example.com"}
+			}
+			backends = append(backends, t)
+			res.Exports = append(res.Exports, e)
+		}
+		e := compile.SharedExport{Host: h.name, Tag: "prometheus", Type: "file", Title: "/etc/prometheus/targets.d/" + h.name + ".yaml", Origin: "roles/base.yaml:58", Changed: stamp(age), TakenBy: []string{"mon-fra-01.example.com", "mon-fra-02.example.com"}}
+		targets = append(targets, compile.Taken{Host: h.name, Type: e.Type, Title: e.Title})
+		res.Exports = append(res.Exports, e)
+		if in(h, "ci") {
+			res.Exports = append(res.Exports, compile.SharedExport{Host: h.name, Tag: "hostkeys", Type: "line", Title: "known host " + h.name, Origin: "roles/ci.yaml:" + fmt.Sprint(40+i%2), Changed: stamp(age), TakenBy: []string{}})
+		}
+	}
+	res.Collects = append(res.Collects,
+		compile.SharedCollect{Host: "lb-ams-01.example.com", Types: []string{"file"}, Tag: "backends", Where: `exporter.groups has "ams"`, Origin: "roles/lb.yaml:22", Time: stamp(4 * time.Minute), Took: backends},
+		compile.SharedCollect{Host: "lb-ams-02.example.com", Types: []string{"file"}, Tag: "backends", Where: `exporter.groups has "ams"`, Origin: "roles/lb.yaml:22", Time: stamp(19 * time.Minute), Took: backends[:len(backends)-1], Behind: true},
+		compile.SharedCollect{Host: "mon-fra-01.example.com", Types: []string{"file"}, Tag: "prometheus", Origin: "roles/monitoring.yaml:14", Time: stamp(7 * time.Minute), Took: targets},
+		compile.SharedCollect{Host: "mon-fra-02.example.com", Types: []string{"file"}, Tag: "prometheus", Origin: "roles/monitoring.yaml:14", Time: stamp(22 * time.Minute), Took: targets},
+		compile.SharedCollect{Host: "db-fra-01.example.com", Types: []string{"line"}, Tag: "backup-clients", Origin: "roles/postgres.yaml:61", Time: stamp(15 * time.Minute), Took: []compile.Taken{}})
+	return json.Marshal(res)
 }
