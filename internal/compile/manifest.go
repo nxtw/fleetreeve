@@ -42,7 +42,7 @@ type Decl struct {
 	Line   int
 }
 
-var metaKeys = map[string]bool{"require": true, "before": true, "notify": true, "subscribe": true, "when": true, "each": true, "rollback": true, "export": true, "with_facts": true, "remove": true}
+var metaKeys = map[string]bool{"require": true, "before": true, "notify": true, "subscribe": true, "when": true, "each": true, "rollback": true, "export": true, "connect": true, "with_facts": true, "remove": true}
 
 // manifestCache avoids re-parsing a manifest for every host. Entries are
 // keyed on modification time and size, so a long-running server picks up

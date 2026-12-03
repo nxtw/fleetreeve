@@ -158,10 +158,11 @@ saves them, in the server's inventory file. See
 console does it with a token of its own, `FLEETREEVE_INVENTORY_TOKEN`
 (from `fleetreeve token -api inventory`).
 
-**Exports.** Everyone finds *Exports* in the menu: what hosts export
-for each other, per tag, with the hosts that collect it, whether each is
-up to date, and what is exported that no host takes in. See
-[Exported resources](exported-resources.md#seeing-what-is-exported).
+**Connections.** Everyone finds *Connections* in the menu: what the
+modules on your hosts do for each other, with the hosts on both sides and
+whether it works, and below that what your own manifests export. Admins
+on a console that may change the inventory can turn a connection off, for
+all hosts or for one. See [Connections](connections.md).
 
 **Modules.** With the inventory, admins also find *Modules* in the
 menu: every module installed in the project, with what it does, the

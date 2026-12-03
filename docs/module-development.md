@@ -158,6 +158,25 @@ vars:
 Other keys are ignored, so you can keep your own metadata (`license`,
 `maintainer`, `source`) in the same file.
 
+### Connections to other modules
+
+When your module's hosts have something for another module's hosts - a
+target to read, an address to use - declare a connection instead of
+making users agree on a tag:
+
+```yaml
+connections:
+  metrics:
+    to: acme.server
+    description: The server reads this host's metrics
+```
+
+A resource of your module with `connect: metrics` is then offered to the
+hosts of `acme.server`, whose module takes it in with `collect: ...` and
+`connected: true`. It works as soon as both modules are in use, shows in
+the console under *Connections* with your description, and can be turned
+off there. See [Connections](connections.md#in-a-module).
+
 ## Roles
 
 A role is a manifest, with exactly the abilities of any other manifest:
