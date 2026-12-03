@@ -15,6 +15,10 @@ minor version may change behaviour, and this file says where.
   exports [tag]` shows the same in a terminal, and `GET /v1/exports` in
   the API. Names only, never what a resource holds. A host's `collect`
   is listed from its first run on this version.
+- **New: the Exports page draws it.** A lane per tag: the hosts that
+  export, the server that keeps it, the hosts that collect, with lines
+  that move for what was taken in and dotted ones for what waits for a
+  host's next run or is collected by no host.
 - **Changed: a resource taken in from another host says so** on the
   host's page, under *Resources*: "exported by web1.example.com". It is
   now listed under the manifest that collects it, where its source used

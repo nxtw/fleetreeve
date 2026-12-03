@@ -128,6 +128,12 @@ shows the whole of it. Two places do.
 **In the console**, the page *Exports* lists every tag with the hosts
 that collect it and the hosts that export for it:
 
+- on top, a moving picture with a lane per tag: the hosts that export on
+  the left, the server that keeps it in the middle, the hosts that
+  collect on the right. A moving line has been taken in, a dotted yellow
+  one waits for that host's next run, a dotted grey one ends at "No
+  host". A tag in the picture opens its part of the list, a host opens
+  that host. More than four hosts on a side are drawn as one;
 - per collecting host: whether it is up to date, how many resources it
   took in, when it last ran, and what its `collect` asks for;
 - per exported resource: the host it comes from and the hosts that took
